@@ -1,0 +1,22 @@
+fastapi
+uvicorn[standard]
+asyncpg
+motor
+pymongo
+python-jose[cryptography]
+passlib[bcrypt]
+email-validator
+python-multipart>=0.0.20,<0.0.21; python_version < "3.10"
+python-multipart>=0.0.27; python_version >= "3.10"
+requests>=2.32.5,<2.33.0; python_version < "3.10"
+requests>=2.33.0; python_version >= "3.10"
+beautifulsoup4
+PyMuPDF>=1.26.5,<1.26.7; python_version < "3.10"
+PyMuPDF>=1.26.7; python_version >= "3.10"
+openai
+pydantic-settings
+selenium
+urllib3>=2.6.3,<2.7.0; python_version < "3.10"
+urllib3>=2.7.0; python_version >= "3.10"
+python-dotenv>=1.2.1,<1.2.2; python_version < "3.10"
+python-dotenv>=1.2.2; python_version >= "3.10"
