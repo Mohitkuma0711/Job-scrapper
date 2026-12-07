@@ -3,22 +3,32 @@ from __future__ import annotations
 import asyncio
 import base64
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.database import get_database
+from backend.database import DuplicateRecordError, get_database
+from backend.models.application import ApplicationDraftUpdate
 from backend.models.user import ApplicationStatus
-from backend.services.auto_apply import apply_to_job
+from backend.services.application_preparation import (
+    job_description_version,
+    missing_information,
+    prepare_application,
+    profile_version,
+    resume_version,
+)
+from backend.services.application_providers import get_application_provider
 from backend.services.resume_parser import ResumeParserError, parse_resume_bytes
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
 
 router = APIRouter(prefix="/api", tags=["apply"])
+MAX_RESUME_SIZE = 10 * 1024 * 1024
 
 
 class AutoApplyRequest(BaseModel):
-    job_id: str = Field(alias="jobId")
+    job_id: str = Field(alias="jobId", min_length=1, max_length=128)
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
@@ -33,17 +43,49 @@ def _iso(value) -> Optional[str]:
 
 def _serialize_application(document: dict) -> dict:
     screenshot = document.get("submissionScreenshot") or {}
+    stored_status = document.get("status")
+    status_value = stored_status
+    message = document.get("message")
+    if stored_status == "Applied":
+        status_value = ApplicationStatus.STATUS_UNKNOWN.value
+        message = "A previous submission result could not be independently verified. Check the employer's application portal."
+    elif stored_status == "Pending":
+        status_value = ApplicationStatus.NEEDS_REVIEW.value
+    elif stored_status == "Failed":
+        status_value = ApplicationStatus.FAILED.value
     return {
         "id": str(document["_id"]),
         "jobId": document.get("jobId"),
         "jobTitle": document.get("jobTitle"),
         "company": document.get("company"),
+        "jobLocation": document.get("jobLocation"),
         "source": document.get("source"),
         "jobLink": document.get("jobLink"),
         "matchScore": document.get("matchScore", 0),
-        "status": document.get("status"),
-        "message": document.get("message"),
+        "status": status_value,
+        "message": message,
         "coverLetter": document.get("coverLetter", ""),
+        "experienceSummary": document.get("experienceSummary", ""),
+        "atsProvider": document.get("atsProvider", "external"),
+        "atsLabel": document.get("atsLabel", "Employer website"),
+        "applicationUrl": document.get("applicationUrl") or document.get("jobLink"),
+        "submissionMethod": document.get("submissionMethod", "manual"),
+        "submissionSupported": bool(document.get("submissionSupported", False)),
+        "submissionMessage": document.get("submissionMessage", ""),
+        "questions": document.get("questions", []),
+        "answers": document.get("answers", {}),
+        "confirmedSensitiveFields": document.get("confirmedSensitiveFields", []),
+        "missingInformation": document.get("missingInformation", []),
+        "statusHistory": document.get("statusHistory", []),
+        "notificationStatus": document.get("notificationStatus"),
+        "notificationEmail": document.get("notificationEmail"),
+        "notificationAttempts": document.get("notificationAttempts", 0),
+        "notificationRetrySafe": bool(document.get("notificationRetrySafe", False)),
+        "emailMessageId": document.get("emailMessageId"),
+        "emailSentAt": _iso(document.get("emailSentAt")),
+        "emailError": document.get("emailError"),
+        "profile": document.get("profile", {}),
+        "resume": document.get("resume"),
         "submissionScreenshot": {
             "contentType": screenshot.get("contentType"),
             "imageB64": screenshot.get("imageB64"),
@@ -51,9 +93,22 @@ def _serialize_application(document: dict) -> dict:
         }
         if screenshot.get("imageB64")
         else None,
-        "appliedAt": _iso(document.get("appliedAt")),
+        "appliedAt": _iso(document.get("appliedAt")) if status_value == "SUBMITTED" else None,
+        "createdAt": _iso(document.get("createdAt")),
         "updatedAt": _iso(document.get("updatedAt")),
     }
+
+
+def _status_history(document: Optional[dict], next_status: str, now: datetime, event: str) -> list[dict]:
+    existing_history = (document or {}).get("statusHistory", [])
+    history = (
+        list(existing_history)
+        if isinstance(existing_history, list) and all(isinstance(item, dict) for item in existing_history)
+        else []
+    )
+    if not history or history[-1].get("status") != next_status or event == "prepared":
+        history.append({"status": next_status, "at": _iso(now), "event": event})
+    return history[-50:]
 
 
 @router.post("/resume/upload")
@@ -61,12 +116,17 @@ async def upload_resume(
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user),
 ) -> dict:
-    if not file.filename.lower().endswith(".pdf"):
+    filename = Path(file.filename or "").name
+    if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only PDF resumes are supported.")
 
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_RESUME_SIZE + 1)
+    if len(file_bytes) > MAX_RESUME_SIZE:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Resume files must be 10 MB or smaller.")
     if not file_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if not file_bytes.startswith(b"%PDF-"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The uploaded file is not a valid PDF.")
 
     try:
         parsed = await asyncio.to_thread(parse_resume_bytes, file_bytes)
@@ -75,7 +135,7 @@ async def upload_resume(
 
     encoded_file = base64.b64encode(file_bytes).decode("utf-8")
     resume_document = {
-        "filename": file.filename,
+        "filename": filename,
         "contentType": file.content_type or "application/pdf",
         "text": parsed["text"],
         "pageCount": parsed["pageCount"],
@@ -114,7 +174,8 @@ async def list_applications(current_user: dict = Depends(get_current_user)) -> d
     }
 
 
-@router.post("/applications/auto-apply")
+@router.post("/applications/prepare")
+@router.post("/applications/auto-apply", deprecated=True)
 async def auto_apply_to_job(
     payload: AutoApplyRequest,
     current_user: dict = Depends(get_current_user),
@@ -126,42 +187,199 @@ async def auto_apply_to_job(
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
 
-    result = await asyncio.to_thread(apply_to_job, job, current_user)
-    status_value = result.get("status", ApplicationStatus.FAILED.value)
-    now = datetime.utcnow()
-    application_updates = {
-        "jobId": str(job["_id"]),
-        "jobTitle": job["title"],
-        "company": job["company"],
-        "source": job["source"],
-        "jobLink": job["link"],
-        "matchScore": job.get("matchScore", 0),
-        "status": status_value,
-        "message": result.get("message", ""),
-        "coverLetter": job.get("coverLetter", ""),
-        "updatedAt": now,
-    }
-    if result.get("submissionScreenshot"):
-        application_updates["submissionScreenshot"] = result["submissionScreenshot"]
+    resume = current_user.get("resume") or {}
+    if not resume.get("text"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a resume before preparing an application.",
+        )
 
-    application_document = await db.applications.find_one_and_update(
-        {"userId": str(current_user["_id"]), "jobLink": job["link"]},
-        {
-            "$set": application_updates,
-            "$setOnInsert": {"userId": str(current_user["_id"]), "appliedAt": now},
-        },
-        upsert=True,
+    job_url = str(job.get("link") or "")
+    provider = get_application_provider(job_url)
+    if not provider.application_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This job does not have a safe HTTPS application link.",
+        )
+
+    existing = await db.applications.find_one(
+        {"userId": str(current_user["_id"]), "jobLink": job_url}
     )
+    if existing:
+        if existing.get("status") in {"SUBMITTED", "SUBMITTING", "STATUS_UNKNOWN", "Applied"}:
+            return {"application": _serialize_application(existing), "usage": current_user["usage"]}
+        if existing.get("status") == "MANUAL_REQUIRED":
+            return {"application": _serialize_application(existing), "usage": current_user["usage"]}
+        if existing.get("status") in {"DRAFT", "NEEDS_REVIEW", "READY"}:
+            current_resume_version = resume_version(
+                str(resume.get("text") or ""),
+                str(resume.get("originalFileB64") or ""),
+            )
+            current_job_version = job_description_version(job)
+            if (
+                (existing.get("resume") or {}).get("version") == current_resume_version
+                and existing.get("jobDescriptionVersion") == current_job_version
+                and existing.get("profileVersion") == profile_version(current_user)
+            ):
+                return {"application": _serialize_application(existing), "usage": current_user["usage"]}
 
-    if application_document is None:
-        application_document = await db.applications.find_one({"userId": str(current_user["_id"]), "jobLink": job["link"]})
+    draft = await asyncio.to_thread(prepare_application, job, current_user)
+    now = datetime.utcnow()
+    draft.update(
+        {
+            "userId": str(current_user["_id"]),
+            "jobLink": job_url,
+            "message": "Review this application before continuing. Nothing has been submitted.",
+            "createdAt": existing.get("createdAt") if existing else now,
+            "updatedAt": now,
+            "statusHistory": _status_history(existing, draft["status"], now, "prepared"),
+        }
+    )
+    if existing:
+        await db.applications.update_one(
+            {"_id": existing["_id"], "userId": str(current_user["_id"])},
+            {"$set": draft},
+        )
+        application_document = await db.applications.find_one({"_id": existing["_id"]})
+    else:
+        try:
+            insert_result = await db.applications.insert_one(draft)
+            application_document = await db.applications.find_one({"_id": insert_result.inserted_id})
+        except DuplicateRecordError:
+            # The unique (userId, jobLink) constraint makes concurrent preparation idempotent.
+            raced_application = await db.applications.find_one(
+                {"userId": str(current_user["_id"]), "jobLink": job_url}
+            )
+            if raced_application is None:
+                raise
+            application_document = raced_application
 
     await db.jobs.update_one(
-        {"_id": job["_id"]},
-        {"$set": {"applicationStatus": status_value, "updatedAt": now}},
+        {"_id": job["_id"], "userId": str(current_user["_id"])},
+        {"$set": {"applicationStatus": draft["status"], "updatedAt": now}},
     )
 
     return {
         "application": _serialize_application(application_document),
         "usage": current_user["usage"],
     }
+
+
+@router.patch("/applications/{application_id}")
+async def update_application_draft(
+    application_id: str,
+    payload: ApplicationDraftUpdate,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    db = get_database()
+    user_id = str(current_user["_id"])
+    application = await db.applications.find_one({"_id": application_id, "userId": user_id})
+    if not application:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application draft not found.")
+    if application.get("status") in {"SUBMITTED", "SUBMITTING", "Applied"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A submitted application cannot be edited.")
+
+    questions = application.get("questions", [])
+    known_keys = {question["key"] for question in questions}
+    if not set(payload.answers).issubset(known_keys):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Answers contain an unknown application field.")
+    sensitive_keys = {question["key"] for question in questions if question.get("sensitive")}
+    if not set(payload.confirmed_sensitive_fields).issubset(sensitive_keys):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Sensitive confirmations contain an unknown field.")
+
+    profile = payload.profile.model_dump(by_alias=True, mode="json")
+    current_resume = current_user.get("resume") or {}
+    missing = missing_information(
+        payload.profile,
+        questions,
+        payload.answers,
+        set(payload.confirmed_sensitive_fields),
+        bool(current_resume.get("text")),
+        get_application_provider(str(application.get("jobLink") or "")),
+    )
+    next_status = "DRAFT" if payload.save_as_draft else ("NEEDS_REVIEW" if missing else "READY")
+    now = datetime.utcnow()
+    await db.users.update_one(
+        {"_id": current_user["_id"]},
+        {"$set": {"candidateProfile": profile, "updatedAt": now}},
+    )
+    current_user["candidateProfile"] = profile
+
+    updates = {
+        "profile": profile,
+        "coverLetter": payload.cover_letter,
+        "answers": payload.answers,
+        "confirmedSensitiveFields": payload.confirmed_sensitive_fields,
+        "missingInformation": missing,
+        "status": next_status,
+        "profileVersion": profile_version(current_user),
+        "statusHistory": _status_history(application, next_status, now, "saved"),
+        "message": "Application information saved. Nothing has been submitted.",
+        "updatedAt": now,
+    }
+    await db.applications.update_one({"_id": application_id, "userId": user_id}, {"$set": updates})
+    await db.jobs.update_one(
+        {"_id": application.get("jobId"), "userId": user_id},
+        {"$set": {"applicationStatus": next_status, "updatedAt": now}},
+    )
+    updated_application = await db.applications.find_one({"_id": application_id, "userId": user_id})
+    return {"application": _serialize_application(updated_application)}
+
+
+@router.post("/applications/{application_id}/continue")
+async def continue_on_employer_website(
+    application_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    db = get_database()
+    user_id = str(current_user["_id"])
+    application = await db.applications.find_one({"_id": application_id, "userId": user_id})
+    if not application:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application draft not found.")
+    if application.get("status") in {"SUBMITTED", "SUBMITTING", "Applied"}:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This application is already recorded as submitted.")
+
+    provider = get_application_provider(str(application.get("jobLink") or ""))
+    application_url = provider.application_url
+    if not application_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The employer application link is unavailable.")
+
+    now = datetime.utcnow()
+    await db.applications.update_one(
+        {"_id": application_id, "userId": user_id},
+        {
+            "$set": {
+                "status": "MANUAL_REQUIRED",
+                "applicationUrl": application_url,
+                "message": "Continue and submit on the employer website. JobsDeck has not submitted this application.",
+                "manualContinuedAt": now,
+                "updatedAt": now,
+                "statusHistory": _status_history(application, "MANUAL_REQUIRED", now, "manual_handoff"),
+            }
+        },
+    )
+    await db.jobs.update_one(
+        {"_id": application.get("jobId"), "userId": user_id},
+        {"$set": {"applicationStatus": "MANUAL_REQUIRED", "updatedAt": now}},
+    )
+    updated_application = await db.applications.find_one({"_id": application_id, "userId": user_id})
+    return {"application": _serialize_application(updated_application)}
+
+
+@router.post("/applications/{application_id}/submit")
+async def submit_application(
+    application_id: str,
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    db = get_database()
+    application = await db.applications.find_one(
+        {"_id": application_id, "userId": str(current_user["_id"])}
+    )
+    if not application:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application draft not found.")
+    if application.get("status") == "SUBMITTED":
+        return {"application": _serialize_application(application)}
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="No authorized direct-submission integration is configured. Continue on the employer website instead.",
+    )

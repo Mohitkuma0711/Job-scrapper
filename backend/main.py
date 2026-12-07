@@ -7,6 +7,8 @@ from backend.database import close_database_connection, connect_to_database
 from backend.routes.apply import router as apply_router
 from backend.routes.auth import router as auth_router
 from backend.routes.jobs import router as jobs_router
+from backend.routes.gmail import router as gmail_router
+from backend.routes.notifications import router as notifications_router
 from backend.services.rate_limit import InMemoryRateLimitMiddleware
 
 settings = get_settings()
@@ -57,3 +59,5 @@ async def root() -> dict:
 app.include_router(auth_router)
 app.include_router(jobs_router)
 app.include_router(apply_router)
+app.include_router(gmail_router)
+app.include_router(notifications_router)

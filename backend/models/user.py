@@ -23,6 +23,13 @@ class UserLogin(BaseModel):
 
 
 class ApplicationStatus(str, Enum):
+    DRAFT = "DRAFT"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    READY = "READY"
+    SUBMITTING = "SUBMITTING"
+    SUBMITTED = "SUBMITTED"
+    MANUAL_REQUIRED = "MANUAL_REQUIRED"
+    STATUS_UNKNOWN = "STATUS_UNKNOWN"
     PENDING = "Pending"
     APPLIED = "Applied"
     FAILED = "Failed"

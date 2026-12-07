@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -167,6 +168,32 @@ class SupabaseCollection:
         updated_document = _merge_document(document, update.get("$set", {}))
         await self._save_document(updated_document)
         return None
+
+    async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
+        if self.table_name not in {"applications", "users"}:
+            raise ValueError("Conditional updates are only supported for user and application records.")
+        if not filter_ or set(filter_) - {"_id", "userId"}:
+            raise ValueError("Conditional updates require an owner-scoped record ID.")
+        if pool is None:
+            raise RuntimeError("Database pool is not initialized.")
+        where_clause, params = self._where_clause(filter_)
+        conditions = [where_clause.removeprefix("WHERE ")] if where_clause else []
+        for key, value in expected_data.items():
+            params.append(json.dumps({key: value}, ensure_ascii=False))
+            conditions.append(f"data @> ${len(params)}::jsonb")
+        params.append(_json_payload(updates))
+        update_param = len(params)
+        table_name = self.table_name
+        if table_name == "applications":
+            params.append(_coerce_datetime(updates.get("updatedAt")) or datetime.now(timezone.utc))
+            updated_at_param = len(params)
+            set_clause = f"data = data || ${update_param}::jsonb, updated_at = ${updated_at_param}"
+        else:
+            set_clause = f"data = data || ${update_param}::jsonb"
+        query = f"UPDATE {table_name} SET {set_clause} WHERE {' AND '.join(conditions)} RETURNING id"
+        async with pool.acquire() as connection:
+            result = await connection.fetchrow(query, *params)
+        return result is not None
 
     async def find_one_and_update(
         self,
@@ -419,6 +446,18 @@ class LocalCollection:
         await self._save_document(updated_document)
         return None
 
+    async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
+        if self.table_name not in {"applications", "users"}:
+            raise ValueError("Conditional updates are only supported for user and application records.")
+        if not filter_ or set(filter_) - {"_id", "userId"}:
+            raise ValueError("Conditional updates require an owner-scoped record ID.")
+        with self.database._conditional_update_lock:
+            document = await self.find_one(filter_)
+            if document is None or any(document.get(key) != value for key, value in expected_data.items()):
+                return False
+            await self._save_document(_merge_document(document, updates))
+            return True
+
     async def find_one_and_update(
         self,
         filter_: dict,
@@ -485,6 +524,7 @@ class LocalDatabase:
     def __init__(self, path: Optional[str] = None):
         self.path = Path(path or os.getenv("LOCAL_DB_PATH") or ".localdb.json")
         self.data = self._load()
+        self._conditional_update_lock = threading.Lock()
         self.users = LocalCollection(self, "users")
         self.jobs = LocalCollection(self, "jobs")
         self.applications = LocalCollection(self, "applications")

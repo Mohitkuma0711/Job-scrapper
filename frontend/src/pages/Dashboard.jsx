@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import DashboardShell from "../components/DashboardShell";
+import ApplicationReviewModal from "../components/ApplicationReviewModal";
+import EmailNotificationSettings from "../components/EmailNotificationSettings";
 import JobCard from "../components/JobCard";
 import SkeletonCard from "../components/SkeletonCard";
 import StatCard from "../components/StatCard";
@@ -41,6 +43,7 @@ export default function Dashboard() {
   const [warnings, setWarnings] = useState([]);
   const [searchLinks, setSearchLinks] = useState([]);
   const [sourceCounts, setSourceCounts] = useState({});
+  const [selectedApplication, setSelectedApplication] = useState(null);
 
   useEffect(() => {
     setPreferences({ ...blankPreferences, ...(user?.preferences || {}) });
@@ -126,15 +129,35 @@ export default function Dashboard() {
 
   const handleApplyJob = async (job) => {
     try {
-      const response = await api.post("/applications/auto-apply", { jobId: job.id });
-      await loadDashboard(false);
+      const response = await api.post("/applications/prepare", { jobId: job.id });
+      const application = response.data.application;
+      setSelectedApplication(application);
+      setApplications((current) => [
+        application,
+        ...current.filter((item) => item.id !== application.id),
+      ]);
+      setJobs((current) => current.map((item) => (
+        item.id === job.id ? { ...item, applicationStatus: application.status } : item
+      )));
       return response.data;
     } catch (requestError) {
       throw new Error(extractApiError(requestError));
     }
   };
 
+  const handleApplicationUpdated = (application) => {
+    setSelectedApplication(application);
+    setApplications((current) => [
+      application,
+      ...current.filter((item) => item.id !== application.id),
+    ]);
+    setJobs((current) => current.map((job) => (
+      job.id === application.jobId ? { ...job, applicationStatus: application.status } : job
+    )));
+  };
+
   return (
+    <>
     <DashboardShell
         title={dashboardCopy?.headline || fallbackCopy(user?.name).headline}
         subtitle={dashboardCopy?.subheadline || fallbackCopy(user?.name).subheadline}
@@ -150,6 +173,8 @@ export default function Dashboard() {
           <StatCard label="Success Rate" value={stats.successRate} suffix="%" />
           <StatCard label="Jobs Found Today" value={stats.jobsFoundToday} />
         </section>
+
+        <EmailNotificationSettings />
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
           <form onSubmit={handleDiscoverJobs} className="glass-panel mesh-card rounded-3xl p-6">
@@ -333,5 +358,14 @@ export default function Dashboard() {
           )}
         </section>
     </DashboardShell>
+    {selectedApplication ? (
+      <ApplicationReviewModal
+        key={selectedApplication.id}
+        application={selectedApplication}
+        onClose={() => setSelectedApplication(null)}
+        onApplicationUpdated={handleApplicationUpdated}
+      />
+    ) : null}
+    </>
   );
 }

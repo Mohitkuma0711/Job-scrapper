@@ -49,7 +49,7 @@ export default function JobCard({ job, onApply }) {
       setFeedback("");
       const response = await onApply(job);
       setButtonState("success");
-      setFeedback(response?.application?.message || "Application tracked.");
+      setFeedback(response?.application?.message || "Review your application before continuing.");
       window.setTimeout(() => setButtonState("idle"), 1400);
     } catch (error) {
       setButtonState("idle");
@@ -122,12 +122,12 @@ export default function JobCard({ job, onApply }) {
           {buttonState === "loading" ? (
             <>
               <span className="spinner-ring h-4 w-4 rounded-full" />
-              Applying
+              Preparing review
             </>
           ) : buttonState === "success" ? (
             <>
               <span className="text-lg leading-none">✓</span>
-              Applied
+              Review ready
             </>
           ) : (
             "Auto Apply"

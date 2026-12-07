@@ -7,7 +7,7 @@ A full-stack job discovery and application-tracking app where users upload a res
 - Frontend: React + Tailwind CSS + Vite
 - Backend: FastAPI
 - Database: Supabase PostgreSQL with `asyncpg`
-- AI: OpenAI via SDK using `gpt-4o-mini`
+- AI: backend-only resume/job text processing; generated application evidence is limited to exact resume excerpts
 - Job discovery: configurable public APIs/RSS/ATS boards, plus existing Careerflow and ZipRecruiter sources
 - File parsing: PyMuPDF (`fitz`)
 
@@ -18,8 +18,9 @@ A full-stack job discovery and application-tracking app where users upload a res
 - Job preference capture for role, location, experience, and job type
 - Job discovery from public job feeds and ATS APIs, with deduplication and per-source caching
 - Direct search links for boards that do not provide an approved public API
-- OpenAI-generated tailored bullets, short cover letters, and match scores
-- Auto-apply tracking with `Pending`, `Applied`, and `Failed` states
+- Existing job tailoring and match scores
+- Editable, resume-grounded application drafts with explicit review and employer-site handoff
+- Application tracking that never marks a draft as submitted without a confirmed provider response
 - Unlimited auto-apply access for every account
 - Dark premium dashboard UI with glassmorphism, animated stats, and skeleton loaders
 
@@ -130,10 +131,13 @@ The app will run on `http://localhost:5173`.
 - `JWT_ALGORITHM`: JWT signing algorithm, defaults to `HS256`
 - `ACCESS_TOKEN_EXPIRE_MINUTES`: token lifetime in minutes, defaults to `10080`
 - `OPENAI_API_KEY`: OpenAI API key
+- `GEMINI_API_KEY`: optional backend-only key for selecting exact resume excerpts during application preparation
+- `GEMINI_MODEL`: model identifier for application evidence selection; `gemini-4-neon` is the suggested fast, efficient option
+- `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`: Google OAuth web-client credentials; backend only
+- `GMAIL_REDIRECT_URI`: exact backend OAuth callback URL registered in Google Cloud
+- `GMAIL_TOKEN_ENCRYPTION_KEY`: base64-encoded 32-byte key for encrypting Gmail refresh tokens at rest
+- `FRONTEND_BASE_URL`: JobsDeck origin used after OAuth and in notification links
 - `CORS_ORIGINS`: comma-separated frontend origins
-- `AUTO_APPLY_MODE`: `dry-run` or `live`
-- `INTERNSHALA_EMAIL`: required for live Internshala automation
-- `INTERNSHALA_PASSWORD`: required for live Internshala automation
 - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`: optional Adzuna API credentials
 - `JOOBLE_API_KEY`: optional Jooble API key
 - `SERPAPI_API_KEY`: optional SerpAPI key for Google Jobs and ATS site searches
@@ -150,6 +154,70 @@ boards are queried. The starter list has 50+ distinct company slugs, including
 India-based boards such as Groww, Naukri, InMobi, Slice, Meesho, Freshworks, and
 Zeta. API credentials belong in `backend/.env` or the process environment,
 never in the YAML file.
+
+### Application Preparation
+
+Select **Auto Apply** on a matched job to create an editable application draft.
+The draft uses the account profile and the saved resume. When available, name,
+contact details, location, education, skills, experience, and portfolio links
+are prefilled from resume text; saved profile edits take precedence and remain
+editable. Greenhouse's public job-board endpoint is used to retrieve application
+questions when available. Sensitive declarations are never prefilled, and the
+Gemini-backed evidence selector only accepts exact excerpts that also occur in
+the saved resume.
+
+Saving or preparing a draft does not submit it. The employer website is opened
+only after the user chooses **Continue on Employer Website**. Direct submission
+is currently unavailable: Greenhouse submission requires an employer-issued
+Job Board API key, Lever's application endpoint requires an employer admin API
+key, and no authorized Ashby or other employer submission credentials are
+configured. The **Confirm & Submit** action therefore stays disabled. JobsDeck
+records a submission only after a provider integration returns a confirmed
+success response.
+
+Candidate profile data is stored in the existing `users.data` JSONB document;
+drafts and answers are stored in the existing `applications.data` JSONB
+document. No new tables or migrations are required. The API filters each
+operation by the authenticated user ID. This project uses its own JWT and a
+direct PostgreSQL connection rather than Supabase Auth/PostgREST, so database
+RLS policies are not currently active; use a restricted database role or move
+to Supabase Auth before treating RLS as an additional security boundary.
+
+### Gmail Application Confirmations
+
+1. Enable the Gmail API in a Google Cloud project and configure the OAuth
+   consent screen. Create a **Web application** OAuth client and add the exact
+   `GMAIL_REDIRECT_URI` as an authorized redirect URI. Add `openid`, `email`,
+   and `https://www.googleapis.com/auth/gmail.send` as requested scopes; JobsDeck
+   does not request mailbox-reading access.
+2. Set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
+   `GMAIL_REDIRECT_URI=http://localhost:8000/api/integrations/gmail/callback`,
+   and `GMAIL_TOKEN_ENCRYPTION_KEY` in `backend/.env`. Generate the encryption
+   key with `openssl rand -base64 32`. In production, use HTTPS and a managed
+   secret store; keep the encryption key stable and separate from the database.
+3. Restart the backend, open **Email Notifications** on the dashboard, connect
+   Gmail, then enable **Send application confirmations**. OAuth tokens remain
+   backend-only; refresh tokens are AES-GCM encrypted before storage.
+
+The application record contains a durable notification outbox state and uses
+conditional updates to prevent duplicate sends. Delivery failures do not change
+the application status; safe failures can be retried from the application
+tracker without resubmitting. Ambiguous Gmail delivery results are not retried
+automatically, to avoid duplicate messages. A manual employer-site application
+is only recorded and emailed after the user explicitly confirms completion; its
+message states that JobsDeck did not submit it.
+
+This project currently has no employer-authorized direct-submission adapter, so
+automated application submission and its automatic success email cannot occur
+yet. The email pathway for provider-confirmed submissions is ready for an
+authorized adapter; manual completion confirmation is available now.
+
+To test locally, start the backend and frontend using the setup steps above,
+sign in, upload a PDF resume, discover jobs, select **Auto Apply**, review/edit
+the draft, and use **Save Draft** or **Continue on Employer Website**. The
+application tracker should show `Needs Review`, `Draft`, `Ready to Apply`, or
+`Manual Submission Required`; none of these states means the employer received
+an application.
 
 The following feeds and public APIs are enabled by default: Remotive, RemoteOK,
 We Work Remotely RSS, Himalayas, Arbeitnow, Hacker News Who Is Hiring, and the
@@ -192,6 +260,17 @@ python -m unittest discover -s backend/tests -v
 - `POST /api/resume/upload`
 - `GET /api/applications`
 - `POST /api/applications/auto-apply`
+- `POST /api/applications/{application_id}/submit`
+- `POST /api/applications/{application_id}/manual-confirmation`
+- `POST /api/notifications/{application_id}/retry`
+
+### Gmail
+
+- `GET /api/integrations/gmail/status`
+- `POST /api/integrations/gmail/connect`
+- `GET /api/integrations/gmail/callback`
+- `DELETE /api/integrations/gmail/disconnect`
+- `PATCH /api/settings/notifications`
 
 ### Jobs
 
@@ -204,9 +283,6 @@ python -m unittest discover -s backend/tests -v
 
 - OpenAI-backed tailoring is used whenever `OPENAI_API_KEY` is available. If the key is missing or the request fails, the backend falls back to heuristic matching so the app still works locally.
 - LinkedIn, Indeed, Naukri, Glassdoor, Internshala, Unstop, and Wellfound are not scraped for job discovery; the dashboard provides pre-filled search links instead.
-- `AUTO_APPLY_MODE=dry-run` is the safest default. In that mode, applications are tracked without submitting to third-party sites.
-- `AUTO_APPLY_MODE=live` requires Internshala credentials and a browser driver if Selenium fallback is needed.
-- Live auto-apply remains limited to the existing Internshala flow; it is separate from job discovery.
 
 ## Suggested Next Steps
 

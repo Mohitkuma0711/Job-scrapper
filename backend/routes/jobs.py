@@ -48,6 +48,13 @@ def _iso(value) -> Optional[str]:
 
 
 def _serialize_job(document: dict) -> dict:
+    application_status = document.get("applicationStatus")
+    if application_status == "Applied":
+        application_status = "STATUS_UNKNOWN"
+    elif application_status == "Pending":
+        application_status = "NEEDS_REVIEW"
+    elif application_status == "Failed":
+        application_status = "FAILED"
     return {
         "id": str(document["_id"]),
         "source": document.get("source"),
@@ -62,14 +69,14 @@ def _serialize_job(document: dict) -> dict:
         "tailoredBullets": document.get("tailoredBullets", []),
         "coverLetter": document.get("coverLetter", ""),
         "jobType": document.get("jobType"),
-        "applicationStatus": document.get("applicationStatus"),
+        "applicationStatus": application_status,
         "createdAt": _iso(document.get("createdAt")),
     }
 
 
 def _dashboard_stats(jobs: list[dict], applications: list[dict], user_document: dict) -> dict:
     today = datetime.utcnow().date().isoformat()
-    applied_count = len([application for application in applications if application.get("status") == "Applied"])
+    applied_count = len([application for application in applications if application.get("status") == "SUBMITTED"])
     total_applications = len(applications)
     success_rate = round((applied_count / total_applications) * 100) if total_applications else 0
     jobs_found_today = sum(
@@ -79,7 +86,8 @@ def _dashboard_stats(jobs: list[dict], applications: list[dict], user_document: 
     )
 
     return {
-        "totalApplied": total_applications,
+        "totalApplied": applied_count,
+        "totalTracked": total_applications,
         "successRate": success_rate,
         "jobsFoundToday": jobs_found_today,
         "unlimitedAccess": True,

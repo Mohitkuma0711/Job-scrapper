@@ -18,15 +18,19 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60 * 24 * 7, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
 
     openai_api_key: Optional[str] = Field(default=None, alias="OPENAI_API_KEY")
+    gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
+    gemini_model: Optional[str] = Field(default=None, alias="GEMINI_MODEL")
+
+    gmail_client_id: Optional[str] = Field(default=None, alias="GMAIL_CLIENT_ID")
+    gmail_client_secret: Optional[str] = Field(default=None, alias="GMAIL_CLIENT_SECRET")
+    gmail_redirect_uri: Optional[str] = Field(default=None, alias="GMAIL_REDIRECT_URI")
+    gmail_token_encryption_key: Optional[str] = Field(default=None, alias="GMAIL_TOKEN_ENCRYPTION_KEY")
+    frontend_base_url: str = Field(default="http://localhost:5173", alias="FRONTEND_BASE_URL")
 
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
         alias="CORS_ORIGINS",
     )
-    auto_apply_mode: str = Field(default="dry-run", alias="AUTO_APPLY_MODE")
-
-    internshala_email: Optional[str] = Field(default=None, alias="INTERNSHALA_EMAIL")
-    internshala_password: Optional[str] = Field(default=None, alias="INTERNSHALA_PASSWORD")
 
     model_config = SettingsConfigDict(
         env_file=".env",
