@@ -18,24 +18,32 @@ A full-stack job discovery and application-tracking app where users upload a res
 - Job preference capture for role, location, experience, and job type
 - Job discovery from public job feeds and ATS APIs, with deduplication and per-source caching
 - Direct search links for boards that do not provide an approved public API
-- Existing job tailoring and match scores
-- Editable, resume-grounded application drafts with explicit review and employer-site handoff
-- Application tracking that never marks a draft as submitted without a confirmed provider response
+- Job tailoring and match scores
+- Editable application drafts with an in-app review modal and explicit employer-site handoff
+- Status tracking with `Draft`, `Needs Review`, `Ready to Apply`, `Submitting`, `Submitted`, `Manual Submission Required`, and `Failed` states; a draft is never marked submitted without a confirmed provider response
+- Email notification settings on the dashboard, with Gmail OAuth for application confirmations
 - Unlimited auto-apply access for every account
-- Dark premium dashboard UI with glassmorphism, animated stats, and skeleton loaders
+- Marketing landing page with product tour, FAQ, and creator section; dark dashboard UI with skeleton loaders
 
 ## Project Structure
 
 ```text
-resume-autoapply/
+Job-scrapper/
 ├── backend/
 │   ├── main.py
 │   ├── routes/
 │   ├── services/
+│   │   ├── application_providers/
+│   │   └── sources/
+│   ├── integrations/
 │   ├── models/
+│   ├── tests/
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   └── lib/
 │   ├── package.json
 │   ├── tailwind.config.js
 │   └── vite.config.js
@@ -46,7 +54,7 @@ resume-autoapply/
 
 Requires Python 3.10+ for the latest patched dependency versions.
 
-1. Open a terminal in `resume-autoapply/backend`.
+1. Open a terminal in `backend/`.
 2. Copy the example environment file:
 
 ```bash
@@ -99,7 +107,7 @@ The app creates the required tables on startup, so you do not need to create the
 
 ## Frontend Setup
 
-1. Open a second terminal in `resume-autoapply/frontend`.
+1. Open a second terminal in `frontend/`.
 2. Copy the frontend env file:
 
 ```bash
@@ -259,7 +267,10 @@ python -m unittest discover -s backend/tests -v
 
 - `POST /api/resume/upload`
 - `GET /api/applications`
+- `POST /api/applications/prepare`
 - `POST /api/applications/auto-apply`
+- `PATCH /api/applications/{application_id}`
+- `POST /api/applications/{application_id}/continue`
 - `POST /api/applications/{application_id}/submit`
 - `POST /api/applications/{application_id}/manual-confirmation`
 - `POST /api/notifications/{application_id}/retry`
@@ -286,6 +297,6 @@ python -m unittest discover -s backend/tests -v
 
 ## Suggested Next Steps
 
-- Store uploaded resumes in GridFS or object storage for production
+- Store uploaded resumes in object storage for production
 - Add background jobs for scheduled scraping and bulk apply
 - Add tests around auth, usage limits, and scraper normalization
