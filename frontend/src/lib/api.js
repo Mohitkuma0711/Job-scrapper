@@ -54,11 +54,11 @@ api.interceptors.request.use((config) => {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${session.token}`;
   }
-  
+
   // Don't set Content-Type for FormData - let axios handle it with proper boundary
   if (config.data instanceof FormData) {
     delete config.headers["Content-Type"];
   }
-  
+
   return config;
 });

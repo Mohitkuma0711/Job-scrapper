@@ -7,6 +7,21 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
+class UserCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+
 class ApplicationStatus(str, Enum):
     PENDING = "Pending"
     APPLIED = "Applied"
@@ -38,17 +53,6 @@ class UsageSnapshot(BaseModel):
     last_reset: str = Field(alias="lastReset", default_factory=lambda: date.today().isoformat())
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-
-class UserCreate(BaseModel):
-    name: str = Field(min_length=2)
-    email: EmailStr
-    password: str = Field(min_length=8)
-
-
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8)
 
 
 class UserPublic(BaseModel):

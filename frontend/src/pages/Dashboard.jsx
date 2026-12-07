@@ -18,8 +18,8 @@ const blankPreferences = {
 
 function fallbackCopy(name) {
   return {
-    headline: `Welcome back, ${name || "builder"}`,
-    subheadline: "Your dashboard is tuned to surface the best-fit roles, polished resume angles, and one-click application momentum.",
+    headline: name ? `Welcome back, ${name}` : "Welcome back",
+    subheadline: "Matches, applications, and search settings in one place.",
     cta: "Find fresh matches",
   };
 }
@@ -39,6 +39,8 @@ export default function Dashboard() {
   const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState([]);
+  const [searchLinks, setSearchLinks] = useState([]);
+  const [sourceCounts, setSourceCounts] = useState({});
 
   useEffect(() => {
     setPreferences({ ...blankPreferences, ...(user?.preferences || {}) });
@@ -65,6 +67,8 @@ export default function Dashboard() {
       setApplications(applicationsResponse.data.applications || []);
       setStats(jobsResponse.data.stats || stats);
       setWarnings([]);
+      setSourceCounts(jobsResponse.data.sourceCounts || {});
+      setSearchLinks(jobsResponse.data.searchLinks || []);
 
       if (jobsResponse.data.user) {
         updateUser(jobsResponse.data.user);
@@ -102,6 +106,8 @@ export default function Dashboard() {
       setJobs(response.data.jobs || []);
       setStats(response.data.stats || stats);
       setWarnings(response.data.warnings || []);
+      setSearchLinks(response.data.searchLinks || []);
+      setSourceCounts(response.data.sourceCounts || {});
 
       if (response.data.user) {
         updateUser(response.data.user);
@@ -133,28 +139,22 @@ export default function Dashboard() {
         title={dashboardCopy?.headline || fallbackCopy(user?.name).headline}
         subtitle={dashboardCopy?.subheadline || fallbackCopy(user?.name).subheadline}
         action={
-          <Link
-            to="/upload"
-            className="inline-flex items-center rounded-2xl border border-white/10 px-5 py-3 text-sm font-semibold text-white/75 transition hover:border-white/20 hover:text-white"
-          >
-            Upload resume
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link to="/" className="secondary-button">Home</Link>
+            <Link to="/upload" className="secondary-button">Upload resume</Link>
+          </div>
         }
       >
         <section className="grid gap-4 lg:grid-cols-3">
-          <StatCard label="Total Applied" value={stats.totalApplied} hint="All tracked auto-apply attempts across your workspace." />
-          <StatCard label="Success Rate" value={stats.successRate} suffix="%" hint="Applications confirmed as applied successfully." />
-          <StatCard label="Jobs Found Today" value={stats.jobsFoundToday} hint="Fresh public matches pulled into today’s shortlist." />
+          <StatCard label="Total Applied" value={stats.totalApplied} />
+          <StatCard label="Success Rate" value={stats.successRate} suffix="%" />
+          <StatCard label="Jobs Found Today" value={stats.jobsFoundToday} />
         </section>
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-          <form onSubmit={handleDiscoverJobs} className="glass-panel mesh-card rounded-[32px] p-6">
+          <form onSubmit={handleDiscoverJobs} className="glass-panel mesh-card rounded-3xl p-6">
             <div className="mb-6 flex items-start justify-between gap-4">
-              <div>
-                <p className="pill-chip">Discovery settings</p>
-                <h2 className="mt-4 text-3xl font-bold text-white">Tune your search</h2>
-                <p className="mt-2 text-sm text-white/[0.55]">Save the role signals you want the scrapers and Claude to optimize around.</p>
-              </div>
+              <h2 className="text-3xl font-bold text-white">Tune your search</h2>
               {!user?.hasResume ? (
                 <Link to="/upload" className="pill-chip border-amber-400/20 bg-amber-400/10 text-amber-200">
                   Resume needed
@@ -163,42 +163,58 @@ export default function Dashboard() {
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <input
-                className="input-shell"
-                name="jobRole"
-                value={preferences.jobRole}
-                onChange={handlePreferenceChange}
-                placeholder="Job role"
-                required
-              />
-              <input
-                className="input-shell"
-                name="location"
-                value={preferences.location}
-                onChange={handlePreferenceChange}
-                placeholder="Location"
-                required
-              />
-              <select className="input-shell" name="experienceLevel" value={preferences.experienceLevel} onChange={handlePreferenceChange}>
-                <option>Entry level</option>
-                <option>0-1 years</option>
-                <option>1-3 years</option>
-                <option>3-5 years</option>
-              </select>
-              <select className="input-shell" name="jobType" value={preferences.jobType} onChange={handlePreferenceChange}>
-                <option value="internship">Internship</option>
-                <option value="full-time">Full-time</option>
-              </select>
+              <label className="field-label">
+                Role
+                <input
+                  className="input-shell"
+                  name="jobRole"
+                  value={preferences.jobRole}
+                  onChange={handlePreferenceChange}
+                  placeholder="e.g. Data analyst"
+                  required
+                />
+              </label>
+              <label className="field-label">
+                Location
+                <input
+                  className="input-shell"
+                  name="location"
+                  value={preferences.location}
+                  onChange={handlePreferenceChange}
+                  placeholder="City or remote"
+                  required
+                />
+              </label>
+              <label className="field-label">
+                Experience level
+                <select
+                  className="input-shell"
+                  name="experienceLevel"
+                  value={preferences.experienceLevel}
+                  onChange={handlePreferenceChange}
+                >
+                  <option>Entry level</option>
+                  <option>0-1 years</option>
+                  <option>1-3 years</option>
+                  <option>3-5 years</option>
+                </select>
+              </label>
+              <label className="field-label">
+                Job type
+                <select className="input-shell" name="jobType" value={preferences.jobType} onChange={handlePreferenceChange}>
+                  <option value="internship">Internship</option>
+                  <option value="full-time">Full-time</option>
+                </select>
+              </label>
             </div>
 
             {error ? <p className="mt-4 rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-white/[0.45]">Available public job sources will be scanned against these signals, with blocked sources skipped automatically.</p>
+            <div className="mt-6 flex justify-end">
               <button
                 type="submit"
                 disabled={discovering}
-                className="inline-flex min-w-[190px] items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-coral to-violet px-5 py-3 font-semibold text-white shadow-coral transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-80"
+                className="primary-button min-h-11 min-w-[190px]"
               >
                 {discovering ? <span className="spinner-ring h-4 w-4 rounded-full" /> : null}
                 {discovering ? "Fetching matches" : dashboardCopy?.cta || "Find fresh matches"}
@@ -209,10 +225,7 @@ export default function Dashboard() {
           <div className="space-y-6">
             <div className="glass-panel mesh-card rounded-[32px] p-6">
               <div className="flex items-center justify-between">
-                <div>
-                  <p className="pill-chip border-violet/20 bg-violet/10 text-white">Access status</p>
-                  <h2 className="mt-4 text-2xl font-bold text-white">Unlimited apply mode</h2>
-                </div>
+                <h2 className="text-2xl font-bold text-white">Unlimited apply mode</h2>
                 <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-300">
                   Free for everyone
                 </span>
@@ -224,21 +237,16 @@ export default function Dashboard() {
                   <p className="mt-2 text-sm text-white/50">Auto-apply, job discovery, and resume tailoring are uncapped.</p>
                 </div>
                 <div className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-right">
-                  <p className="text-xs uppercase tracking-[0.16em] text-white/[0.32]">Status</p>
-                  <p className="mt-2 font-semibold text-white">{user?.hasResume ? "Ready to scan" : "Upload resume first"}</p>
+                  <p className="font-semibold text-white">{user?.hasResume ? "Ready to scan" : "Upload resume first"}</p>
                 </div>
-              </div>
-
-              <div className="mt-5 progress-track">
-                <div className="progress-fill" style={{ width: "100%" }} />
               </div>
             </div>
 
             <div className="glass-panel mesh-card rounded-[32px] p-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-2xl font-bold text-white">Recent applications</h2>
-                <Link to="/applications" className="pill-chip transition hover:border-white/20 hover:text-white">
-                  View all
+                <Link to="/applications" className="secondary-button px-3 py-2 text-xs">
+                  All applications
                 </Link>
               </div>
               <div className="mt-5 space-y-3">
@@ -275,12 +283,35 @@ export default function Dashboard() {
         ) : null}
 
         <section className="space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-3xl font-bold text-white">Matched jobs</h2>
-              <p className="mt-2 text-sm text-white/50">Each card includes source, fit score, tailored bullets, and auto-apply action.</p>
+          <h2 className="text-3xl font-bold text-white">Matched jobs</h2>
+
+          {Object.keys(sourceCounts).length ? (
+            <div className="flex flex-wrap gap-2" aria-label="Jobs found by source">
+              {Object.entries(sourceCounts).map(([source, count]) => (
+                <span key={source} className="pill-chip">{source}: {count}</span>
+              ))}
             </div>
-          </div>
+          ) : null}
+
+          {searchLinks.length ? (
+            <div className="glass-panel rounded-[28px] p-5">
+              <p className="text-sm font-semibold text-white">Search other job boards</p>
+              <p className="mt-1 text-xs text-white/50">Open these boards directly to search their listings.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {searchLinks.map((item) => (
+                  <a
+                    key={item.name}
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="secondary-button px-3 py-2 text-xs"
+                  >
+                    Search on {item.name}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {loading ? (
             <div className="grid gap-5 xl:grid-cols-2">
@@ -297,9 +328,7 @@ export default function Dashboard() {
           ) : (
             <div className="glass-panel mesh-card rounded-[32px] p-8 text-center">
               <h3 className="text-2xl font-bold text-white">No jobs yet</h3>
-              <p className="mt-3 text-sm text-white/[0.55]">
-                Add your preferences, upload your resume, and run discovery to build the first matching batch.
-              </p>
+              <p className="mt-3 text-sm text-white/[0.55]">Set a role and location above, then search for matches.</p>
             </div>
           )}
         </section>

@@ -11,16 +11,18 @@ from backend.database import get_database
 from backend.models.user import JobPreferences
 from backend.services.ai_tailor import generate_ui_copy, tailor_resume_for_job
 from backend.services.scraper import (
-    SourceUnavailableError,
     is_ziprecruiter_supported,
     scrape_careerflow_public,
-    scrape_glassdoor_public,
-    scrape_indeed_public,
-    scrape_internshala,
-    scrape_linkedin_public,
     scrape_ziprecruiter_public,
 )
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
+from backend.services.sources.manager import (
+    JobSourceManager,
+    dedupe_jobs,
+    external_search_links,
+    load_source_config,
+    select_jobs_for_matching,
+)
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
@@ -54,6 +56,8 @@ def _serialize_job(document: dict) -> dict:
         "location": document.get("location"),
         "link": document.get("link"),
         "description": document.get("description"),
+        "posted": document.get("posted"),
+        "salary": document.get("salary"),
         "matchScore": document.get("matchScore", 0),
         "tailoredBullets": document.get("tailoredBullets", []),
         "coverLetter": document.get("coverLetter", ""),
@@ -122,42 +126,60 @@ async def discover_jobs(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a resume before generating match scores.")
 
     max_results = payload.max_results
-    source_scrapers = [
-        scrape_linkedin_public,
-        scrape_indeed_public,
-        scrape_glassdoor_public,
-        scrape_careerflow_public,
-    ]
-    if is_ziprecruiter_supported(preferences):
-        source_scrapers.append(scrape_ziprecruiter_public)
-    if preferences.get("jobType") == "internship":
-        source_scrapers.append(scrape_internshala)
-
-    per_source_limit = max(2, max_results // max(len(source_scrapers), 1))
-    scraping_tasks = [
-        asyncio.to_thread(scraper, preferences, per_source_limit)
-        for scraper in source_scrapers
-    ]
-
-    raw_results = await asyncio.gather(*scraping_tasks, return_exceptions=True)
-    source_errors: list[str] = []
-    scraped_jobs: list[dict] = []
-    seen_links: set[str] = set()
-
-    for result in raw_results:
-        if isinstance(result, Exception):
-            if not isinstance(result, SourceUnavailableError):
-                source_errors.append(str(result))
-            continue
-        for job in result:
-            if job["link"] not in seen_links:
-                seen_links.add(job["link"])
-                scraped_jobs.append(job)
+    source_manager = JobSourceManager()
+    legacy_scrapers = [("careerflow", scrape_careerflow_public)]
+    legacy_config = source_manager.config.get("legacy_sources", {})
+    if (
+        legacy_config.get("ziprecruiter", {}).get("enabled", False)
+        and is_ziprecruiter_supported(preferences)
+    ):
+        legacy_scrapers.append(("ziprecruiter", scrape_ziprecruiter_public))
+    legacy_limit = max(2, max_results // max(len(legacy_scrapers), 1))
+    public_sources_task = source_manager.fetch_all(
+        query=preferences.get("jobRole", ""),
+        location=preferences.get("location", ""),
+        filters={
+            "jobType": preferences.get("jobType", ""),
+            "experienceLevel": preferences.get("experienceLevel", ""),
+        },
+    )
+    legacy_sources_task = asyncio.gather(
+        *[
+            source_manager.fetch_legacy_source(
+                name,
+                scraper,
+                preferences,
+                min(
+                    legacy_limit,
+                    int(legacy_config.get(name, {}).get("max_results", legacy_limit)),
+                ),
+            )
+            for name, scraper in legacy_scrapers
+        ],
+    )
+    (public_jobs, source_errors, source_counts), legacy_results = await asyncio.gather(
+        public_sources_task,
+        legacy_sources_task,
+    )
+    legacy_jobs = []
+    for jobs, source_error, source_count in legacy_results:
+        legacy_jobs.extend(jobs)
+        source_counts.update(source_count)
+        if source_error:
+            source_errors.append(source_error)
+    scraped_jobs = dedupe_jobs([*public_jobs, *legacy_jobs])
+    search_links = external_search_links(
+        source_manager.config,
+        preferences.get("jobRole", ""),
+        preferences.get("location", ""),
+    )
 
     if not scraped_jobs:
         return {
             "jobs": [],
             "warnings": source_errors,
+            "sourceCounts": source_counts,
+            "searchLinks": search_links,
             "message": "No matching public listings were available right now.",
         }
 
@@ -168,7 +190,8 @@ async def discover_jobs(
             enrichment = await tailor_resume_for_job(resume_text, job)
             return {**job, **enrichment}
 
-    enriched_jobs = await asyncio.gather(*[_enrich_job(job) for job in scraped_jobs[:max_results]])
+    scoring_jobs = select_jobs_for_matching(scraped_jobs, max_results)
+    enriched_jobs = await asyncio.gather(*[_enrich_job(job) for job in scoring_jobs])
     enriched_jobs.sort(key=lambda item: item.get("matchScore", 0), reverse=True)
 
     persisted_jobs: list[dict] = []
@@ -185,6 +208,8 @@ async def discover_jobs(
                     "location": job["location"],
                     "link": job["link"],
                     "description": job["description"],
+                    "posted": job.get("posted", ""),
+                    "salary": job.get("salary", ""),
                     "matchScore": job["matchScore"],
                     "tailoredBullets": job["tailoredBullets"],
                     "coverLetter": job["coverLetter"],
@@ -205,6 +230,8 @@ async def discover_jobs(
     return {
         "jobs": [_serialize_job(document) for document in persisted_jobs],
         "warnings": source_errors,
+        "sourceCounts": source_counts,
+        "searchLinks": search_links,
         "stats": _dashboard_stats(persisted_jobs, applications, current_user),
         "user": build_public_user(current_user).model_dump(by_alias=True),
     }
@@ -219,8 +246,19 @@ async def list_jobs(
     await sync_usage_if_needed(current_user)
     jobs = await db.jobs.find({"userId": str(current_user["_id"])}).sort("createdAt", -1).to_list(length=limit)
     applications = await db.applications.find({"userId": str(current_user["_id"])}).to_list(length=200)
+    preferences = current_user.get("preferences") or {}
+    source_counts: dict[str, int] = {}
+    for job in jobs:
+        source = str(job.get("source") or "Unknown")
+        source_counts[source] = source_counts.get(source, 0) + 1
     return {
         "jobs": [_serialize_job(document) for document in jobs],
+        "sourceCounts": source_counts,
+        "searchLinks": external_search_links(
+            load_source_config(),
+            preferences.get("jobRole", ""),
+            preferences.get("location", ""),
+        ),
         "stats": _dashboard_stats(jobs, applications, current_user),
         "user": build_public_user(current_user).model_dump(by_alias=True),
     }

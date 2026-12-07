@@ -136,8 +136,8 @@ def _fallback_ui_copy(context: str, user_name: Optional[str]) -> dict:
             "cta": "Keep applying",
         }
     return {
-        "headline": f"Welcome back, {user_name or 'builder'}",
-        "subheadline": "Your dashboard is tuned to surface the best-fit roles and keep every application moving.",
+        "headline": f"Welcome back, {user_name}" if user_name else "Welcome back",
+        "subheadline": "Matches, applications, and search settings in one place.",
         "cta": "Find fresh matches",
     }
 
@@ -151,11 +151,13 @@ async def generate_ui_copy(context: str, user_name: Optional[str], metrics: Opti
 
     client = OpenAI(api_key=settings.openai_api_key)
     prompt = (
-        "Create premium product UI copy for a job automation platform.\n"
+        "Write interface copy for a job automation platform.\n"
         f"Context: {context}\n"
         f"User name: {user_name or 'User'}\n"
         f"Metrics: {json.dumps(metrics)}\n\n"
-        "Return JSON only with headline, subheadline, and cta."
+        "Return JSON only with headline, subheadline, and cta.\n"
+        "Rules: plain sentences, no marketing language, no emoji, no exclamation marks, "
+        "no claims beyond Metrics, no filler words like seamless, robust, empower, or momentum."
     )
 
     try:
@@ -168,8 +170,8 @@ async def generate_ui_copy(context: str, user_name: Optional[str], metrics: Opti
                 {
                     "role": "system",
                     "content": (
-                        "You write bold, polished product copy. Return valid JSON only. "
-                        "Keep each field short and UI-ready."
+                        "You write plain, short interface copy. Return valid JSON only. "
+                        "Say what the screen shows; do not sell."
                     ),
                 },
                 {"role": "user", "content": prompt},

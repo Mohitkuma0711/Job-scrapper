@@ -541,6 +541,7 @@ async def _ensure_schema() -> None:
         """,
         "CREATE INDEX IF NOT EXISTS jobs_user_created_idx ON jobs (user_id, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS applications_user_applied_idx ON applications (user_id, applied_at DESC)",
+        "DROP INDEX IF EXISTS users_clerk_id_unique_idx",
     ]
 
     async with pool.acquire() as connection:

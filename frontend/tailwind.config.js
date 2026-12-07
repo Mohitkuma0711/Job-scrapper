@@ -4,47 +4,37 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: "#0A0A0F",
-        surface: "#13131A",
-        border: "#1E1E2E",
-        coral: "#FF6B6B",
-        violet: "#7C3AED",
-        mint: "#34D399",
-        amber: "#FBBF24",
-        danger: "#F87171",
+        canvas: "#080F1D",
+        surface: "#101D30",
+        card: "#132238",
+        border: "#26374D",
+        coral: "#12B8AA",
+        violet: "#247BFA",
+        mint: "#5DE8DC",
+        teal: "#12B8AA",
+        electric: "#247BFA",
+        cyan: "#5DE8DC",
+        amber: "#F0C979",
+        danger: "#E08D8D",
       },
       fontFamily: {
-        display: ["Syne", "sans-serif"],
-        body: ["DM Sans", "sans-serif"],
+        display: ["Space Grotesk", "sans-serif"],
+        body: ["Inter", "sans-serif"],
+        mono: ["JetBrains Mono", "monospace"],
       },
       boxShadow: {
-        glass: "0 18px 80px rgba(0, 0, 0, 0.35)",
-        coral: "0 0 0 1px rgba(255, 107, 107, 0.18), 0 16px 50px rgba(255, 107, 107, 0.18)",
-        violet: "0 0 0 1px rgba(124, 58, 237, 0.18), 0 16px 50px rgba(124, 58, 237, 0.18)"
+        panel: "0 18px 60px rgba(0, 0, 0, 0.2)",
+        glass: "0 18px 60px rgba(0, 0, 0, 0.2)",
+        coral: "0 0 0 1px rgba(18, 184, 170, 0.16), 0 12px 32px rgba(18, 184, 170, 0.12)",
+        violet: "0 0 0 1px rgba(36, 123, 250, 0.16), 0 12px 32px rgba(36, 123, 250, 0.12)"
       },
       keyframes: {
-        "page-enter": {
-          "0%": { opacity: "0", transform: "translateY(24px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" }
-        },
-        drift: {
-          "0%, 100%": { transform: "translate3d(0,0,0) scale(1)" },
-          "50%": { transform: "translate3d(20px,-24px,0) scale(1.05)" }
-        },
-        shimmer: {
-          "0%": { backgroundPosition: "-200% 0" },
-          "100%": { backgroundPosition: "200% 0" }
-        },
-        pop: {
-          "0%": { opacity: "0", transform: "scale(0.82)" },
-          "100%": { opacity: "1", transform: "scale(1)" }
-        }
+        shimmer: { "0%": { backgroundPosition: "-200% 0" }, "100%": { backgroundPosition: "200% 0" } },
+        "float-slow": { "0%, 100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-8px)" } }
       },
       animation: {
-        "page-enter": "page-enter 0.7s cubic-bezier(0.22, 1, 0.36, 1) both",
-        drift: "drift 18s ease-in-out infinite",
         shimmer: "shimmer 1.6s linear infinite",
-        pop: "pop 0.35s ease-out both"
+        "float-slow": "float-slow 5s ease-in-out infinite"
       }
     }
   },

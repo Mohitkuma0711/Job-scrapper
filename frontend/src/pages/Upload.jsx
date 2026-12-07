@@ -48,12 +48,11 @@ export default function Upload() {
 
   return (
     <DashboardShell
-      title="Resume upload that feels native to the workflow"
-      subtitle="Drop in a PDF, parse the text with PyMuPDF, and keep the original file attached to your profile for downstream tailoring."
+      title="Upload your resume"
       action={
         <Link
           to="/dashboard"
-          className="inline-flex items-center rounded-2xl border border-white/10 px-5 py-3 text-sm font-semibold text-white/75 transition hover:border-white/20 hover:text-white"
+          className="secondary-button"
         >
           Back to dashboard
         </Link>
@@ -72,17 +71,13 @@ export default function Upload() {
           style={{ pointerEvents: "none" }}
         >
           <div className="rounded-[28px] border border-dashed border-white/[0.15] bg-black/20 p-8 text-center">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-white/[0.06] text-3xl text-coral">↥</div>
-            <h2 className="mt-6 text-3xl font-bold text-white">Drag and drop your resume</h2>
-            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-white/[0.55]">
-              We parse readable PDF text, save the original file in MongoDB, and make the extracted content available for Claude-based tailoring.
-            </p>
+            <h2 className="text-3xl font-bold text-white">Drag and drop your resume</h2>
 
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row" style={{ pointerEvents: "auto" }}>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-2xl bg-gradient-to-r from-coral to-violet px-6 py-3 font-semibold text-white shadow-coral transition hover:scale-[1.01]"
+                className="primary-button"
               >
                 {uploading ? "Uploading…" : "Choose PDF"}
               </button>
@@ -108,19 +103,16 @@ export default function Upload() {
         </div>
 
         <div className="space-y-6">
-          <div className="glass-panel mesh-card rounded-[32px] p-6">
-            <p className="pill-chip border-violet/20 bg-violet/10 text-white">What happens next</p>
-            <div className="mt-5 space-y-4">
-              {[
-                "Resume text is extracted page by page with PyMuPDF.",
-                "The parsed content is stored with your profile in MongoDB.",
-                "Claude uses the parsed resume to tailor bullets and generate short cover letters for every matched job.",
-              ].map((line) => (
-                <div key={line} className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/[0.62]">
-                  {line}
-                </div>
-              ))}
-            </div>
+          <div className="glass-panel mesh-card space-y-4 rounded-[32px] p-6">
+            {[
+              "Resume text is extracted page by page.",
+              "The parsed content is stored with your profile.",
+              "OpenAI can tailor bullets and cover letters when configured; a built-in fallback is used otherwise.",
+            ].map((line) => (
+              <div key={line} className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/[0.62]">
+                {line}
+              </div>
+            ))}
           </div>
 
           <div className="glass-panel mesh-card rounded-[32px] p-6">
@@ -158,7 +150,7 @@ export default function Upload() {
               </div>
             ) : (
               <p className="mt-5 text-sm leading-7 text-white/[0.55]">
-                Upload a resume to see extracted text, detected headings, and the payload that powers matching.
+                Upload a resume to see the extracted text and detected headings.
               </p>
             )}
           </div>

@@ -9,7 +9,7 @@ import { AuthProvider, useAuth } from "./lib/auth-context";
 function FullscreenLoader() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="glass-panel mesh-card rounded-[32px] px-8 py-10 text-center">
+      <div className="glass-panel rounded-3xl px-8 py-10 text-center">
         <div className="mx-auto h-10 w-10 rounded-full spinner-ring" />
         <p className="mt-4 text-sm text-white/[0.55]">Loading your workspace…</p>
       </div>
@@ -27,14 +27,24 @@ function ProtectedRoute({ children }) {
   return isAuthenticated ? children : <Navigate to="/" replace />;
 }
 
-function PublicRoute({ children }) {
+function LandingRoute({ children }) {
+  const { ready } = useAuth();
+
+  if (!ready) {
+    return <FullscreenLoader />;
+  }
+
+  return children;
+}
+
+function FallbackRoute() {
   const { isAuthenticated, ready } = useAuth();
 
   if (!ready) {
     return <FullscreenLoader />;
   }
 
-  return isAuthenticated ? <Navigate to="/dashboard" replace /> : children;
+  return <Navigate to={isAuthenticated ? "/dashboard" : "/"} replace />;
 }
 
 function AppRoutes() {
@@ -43,9 +53,9 @@ function AppRoutes() {
       <Route
         path="/"
         element={
-          <PublicRoute>
+          <LandingRoute>
             <Landing />
-          </PublicRoute>
+          </LandingRoute>
         }
       />
       <Route
@@ -72,7 +82,7 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<FallbackRoute />} />
     </Routes>
   );
 }

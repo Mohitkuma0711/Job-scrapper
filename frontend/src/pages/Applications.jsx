@@ -79,12 +79,11 @@ export default function Applications() {
 
   return (
     <DashboardShell
-      title="Every application, one clean timeline"
-      subtitle="Track pending submissions, confirmed apply events, and failures in one place without losing the tailored context prepared for each job."
+      title="Applications"
       action={
         <Link
           to="/dashboard"
-          className="inline-flex items-center rounded-2xl border border-white/10 px-5 py-3 text-sm font-semibold text-white/75 transition hover:border-white/20 hover:text-white"
+          className="secondary-button"
         >
           Back to dashboard
         </Link>
@@ -109,42 +108,14 @@ export default function Applications() {
         </div>
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-        <div className="glass-panel mesh-card rounded-[32px] p-6">
-          <p className="pill-chip border-coral/20 bg-coral/10 text-coral">Unlimited access</p>
-          <h2 className="mt-4 text-2xl font-bold text-white">No daily cap</h2>
-          <p className="mt-3 text-sm leading-7 text-white/[0.55]">
-            Auto-apply, tracking, and resume tailoring are available without a free-plan limit.
-          </p>
-          <div className="mt-5 progress-track">
-            <div className="progress-fill" style={{ width: "100%" }} />
-          </div>
-        </div>
-
-        <div className="glass-panel mesh-card rounded-[32px] p-6">
-          <h2 className="text-2xl font-bold text-white">Status legend</h2>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <StatusBadge status="Applied" />
-            <StatusBadge status="Pending" />
-            <StatusBadge status="Failed" />
-          </div>
-        </div>
-      </section>
+      <div className="glass-panel mesh-card rounded-[32px] p-6">
+        <h2 className="text-2xl font-bold text-white">No daily cap</h2>
+      </div>
 
       {error ? <p className="rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
 
       <section className="glass-panel mesh-card rounded-[32px] p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="pill-chip border-emerald-400/20 bg-emerald-400/10 text-emerald-300">Applied jobs</p>
-            <h2 className="mt-4 text-3xl font-bold text-white">Jobs applied or queued</h2>
-            <p className="mt-2 text-sm text-white/[0.55]">Every job you trigger auto-apply for appears here, including Pending dry-run submissions.</p>
-          </div>
-          <div className="rounded-[22px] border border-white/10 bg-black/20 px-5 py-4 text-right">
-            <p className="text-xs uppercase tracking-[0.16em] text-white/[0.32]">Tracked</p>
-            <p className="mt-2 text-3xl font-bold text-emerald-300">{trackedApplications.length}</p>
-          </div>
-        </div>
+        <h2 className="text-3xl font-bold text-white">Jobs applied or queued</h2>
 
         {loading ? (
           <div className="mt-6 grid gap-4 xl:grid-cols-2">
@@ -170,16 +141,19 @@ export default function Applications() {
                       {application.company} • {application.source}
                     </p>
                     <p className="mt-3 text-sm text-white/[0.62]">
-                      {application.status === "Applied" ? "Applied" : "Tracked"} on {shortDate(application.appliedAt)}
+                      {application.appliedAt
+                        ? `${application.status === "Applied" ? "Applied" : "Tracked"} on ${shortDate(application.appliedAt)}`
+                        : "Not yet applied"}
                     </p>
                   </div>
                   <a
                     href={application.jobLink}
                     target="_blank"
-                    rel="noreferrer"
-                    className="pill-chip shrink-0 transition hover:border-white/20 hover:text-white"
+                    rel="noopener noreferrer"
+                    aria-label={`Open the original listing for ${application.jobTitle} at ${application.company} (opens in a new tab)`}
+                    className="secondary-button shrink-0 px-3 py-2 text-xs"
                   >
-                    Open listing
+                    Open original site
                   </a>
                 </div>
                 <SubmissionScreenshot screenshot={application.submissionScreenshot} />
@@ -194,10 +168,7 @@ export default function Applications() {
       </section>
 
       <section className="space-y-4">
-        <div>
-          <h2 className="text-3xl font-bold text-white">Full application history</h2>
-          <p className="mt-2 text-sm text-white/[0.5]">Every pending, applied, and failed attempt stays in this timeline.</p>
-        </div>
+        <h2 className="text-3xl font-bold text-white">Full application history</h2>
 
         {loading ? (
           Array.from({ length: 3 }).map((_, index) => (
@@ -223,17 +194,17 @@ export default function Applications() {
                 <a
                   href={application.jobLink}
                   target="_blank"
-                  rel="noreferrer"
-                  className="pill-chip transition hover:border-white/20 hover:text-white"
+                  rel="noopener noreferrer"
+                  aria-label={`Open the original listing for ${application.jobTitle} at ${application.company} (opens in a new tab)`}
+                  className="secondary-button px-3 py-2 text-xs"
                 >
-                  Open listing
+                  Open original site
                 </a>
               </div>
 
               <div className="mt-5 grid gap-4 lg:grid-cols-[0.75fr_1.25fr]">
                 <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
-                  <p className="text-xs uppercase tracking-[0.16em] text-white/[0.32]">Result</p>
-                  <p className="mt-3 text-sm leading-7 text-white/60">{application.message}</p>
+                  <p className="text-sm leading-7 text-white/60">{application.message}</p>
                   <p className="mt-4 text-sm font-semibold text-white">{application.matchScore}% match score</p>
                 </div>
                 <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">

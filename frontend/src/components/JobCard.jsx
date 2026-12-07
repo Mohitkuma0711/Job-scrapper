@@ -14,18 +14,15 @@ function initials(name = "") {
 function scoreStyles(score) {
   if (score >= 80) {
     return {
-      border: "border-l-4 border-l-emerald-400",
       badge: "bg-emerald-400/12 text-emerald-300 border-emerald-400/20",
     };
   }
   if (score >= 50) {
     return {
-      border: "border-l-4 border-l-amber-400",
       badge: "bg-amber-400/12 text-amber-200 border-amber-400/20",
     };
   }
   return {
-    border: "border-l-4 border-l-rose-400",
     badge: "bg-rose-400/12 text-rose-300 border-rose-400/20",
   };
 }
@@ -35,6 +32,12 @@ export default function JobCard({ job, onApply }) {
   const [feedback, setFeedback] = useState("");
 
   const styles = scoreStyles(job.matchScore || 0);
+
+  const updateSpotlight = (event) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--spotlight-x", `${event.clientX - bounds.left}px`);
+    event.currentTarget.style.setProperty("--spotlight-y", `${event.clientY - bounds.top}px`);
+  };
 
   const handleApply = async () => {
     if (!onApply || buttonState === "loading") {
@@ -55,7 +58,10 @@ export default function JobCard({ job, onApply }) {
   };
 
   return (
-    <article className={`glass-panel mesh-card card-hover rounded-[30px] p-5 ${styles.border}`}>
+    <article
+      className="spotlight-card glass-panel mesh-card card-hover rounded-2xl p-5"
+      onPointerMove={updateSpotlight}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-4">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] font-display text-lg font-bold text-white">
@@ -79,10 +85,14 @@ export default function JobCard({ job, onApply }) {
         <a
           href={job.link}
           target="_blank"
-          rel="noreferrer"
-          className="pill-chip transition hover:border-white/20 hover:text-white"
+          rel="noopener noreferrer"
+          aria-label={`Open the original listing for ${job.title} at ${job.company} (opens in a new tab)`}
+          className="secondary-button shrink-0 px-3 py-2 text-xs"
         >
-          Open listing
+          Open original site
+          <svg className="ml-1 inline-block h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M9 2h5v5M14 2 7 9M12 9v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </a>
       </div>
 
@@ -101,15 +111,13 @@ export default function JobCard({ job, onApply }) {
       ) : null}
 
       <div className="mt-6 flex flex-col gap-3 border-t border-white/[0.08] pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-[0.16em] text-white/30">AI cover note ready</p>
-          <p className="mt-2 text-sm text-white/[0.55]">{feedback || "Tailored resume bullets and a short cover letter are prepared."}</p>
-        </div>
+        <p role="status" aria-live="polite" className="text-sm text-white/[0.65]">{feedback}</p>
 
         <button
           type="button"
           onClick={handleApply}
-          className="inline-flex min-w-[150px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-coral to-violet px-5 py-3 text-sm font-semibold text-white shadow-coral transition hover:scale-[1.01]"
+          disabled={buttonState === "loading"}
+          className="primary-button min-h-11 min-w-[150px] text-sm"
         >
           {buttonState === "loading" ? (
             <>
