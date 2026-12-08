@@ -53,8 +53,7 @@ class JobSourceManager:
         self.config_path = config_path or (_BACKEND_DIR / "job_sources.yaml")
         self.config = load_source_config(self.config_path)
         self.global_config = self.config.get("global", {})
-        cache_path = _backend_path(self.global_config.get("cache_path", "backend/.job_source_cache.sqlite3"))
-        self.cache = SourceCache(str(cache_path))
+        self.cache = SourceCache()
 
     async def fetch_legacy_source(
         self,

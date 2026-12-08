@@ -6,7 +6,8 @@ A full-stack job discovery and application-tracking app where users upload a res
 
 - Frontend: React + Tailwind CSS + Vite
 - Backend: FastAPI
-- Database: Supabase PostgreSQL with `asyncpg`
+- Database: Firebase Cloud Firestore
+- Resume file storage: private Firebase Storage bucket
 - AI: backend-only resume/job text processing; generated application evidence is limited to exact resume excerpts
 - Job discovery: configurable public APIs/RSS/ATS boards, plus existing Careerflow and ZipRecruiter sources
 - File parsing: PyMuPDF (`fitz`)
@@ -88,22 +89,23 @@ The app uses email/password authentication and JWT bearer tokens. Set
 `JWT_SECRET_KEY` in `backend/.env` to a unique random value of at least 32
 characters. Keep this value private and do not commit it.
 
-### Supabase Database
+### Firebase Firestore and Storage
 
-The backend reads its database connection from `SUPABASE_DB_URL`.
-
-1. Create a Supabase project.
-2. Open the database settings and copy the direct Postgres connection string.
-3. Put that value into `backend/.env` as `SUPABASE_DB_URL`.
-4. Restart the backend.
-
-Example:
+1. Create a Firebase project and enable Cloud Firestore and Firebase Storage.
+2. Set `FIREBASE_PROJECT_ID` and `FIREBASE_STORAGE_BUCKET` in `backend/.env`.
+3. Give the backend service account Firestore read/write access and permission to create Storage objects.
+4. For local development, set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON file outside the repository. For a hosted backend, store the JSON contents in the private `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable instead.
+5. Deploy the Firebase rules and indexes from the repository root:
 
 ```bash
-SUPABASE_DB_URL=postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres
+firebase deploy --only firestore:rules,firestore:indexes,storage
 ```
 
-The app creates the required tables on startup, so you do not need to create them manually for the first run.
+Firestore stores user, job, and application records. Resume PDFs are stored in the private Storage bucket so files remain outside Firestore's document-size limit. The Firebase rules deny direct client access; the authenticated FastAPI backend uses its service account.
+
+For emulator-based local development, run `firebase emulators:start --only firestore,storage`, set `FIREBASE_PROJECT_ID=jobsdeck-local`, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`, and `STORAGE_EMULATOR_HOST=127.0.0.1:9199`, and set `FIREBASE_STORAGE_BUCKET=jobsdeck-local.appspot.com`.
+
+The backend no longer falls back to a local JSON file or SQLite database. It fails startup if Firebase configuration is missing. Existing Supabase or ignored local JSON data is not deleted or migrated automatically; back it up and complete a verified import before decommissioning the old data source.
 
 ## Frontend Setup
 
@@ -134,7 +136,10 @@ The app will run on `http://localhost:5173`.
 
 - `APP_NAME`: optional display name for the API
 - `APP_DEBUG`: `true` or `false`
-- `SUPABASE_DB_URL`: Supabase Postgres connection string
+- `FIREBASE_PROJECT_ID`: Firebase project ID
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: private service-account JSON for hosted backend environments; alternatively use Application Default Credentials
+- `FIREBASE_STORAGE_BUCKET`: private Firebase Storage bucket name used for uploaded resume PDFs
+- `GOOGLE_APPLICATION_CREDENTIALS`: optional local path to a service-account JSON file
 - `JWT_SECRET_KEY`: private signing key for app authentication tokens
 - `JWT_ALGORITHM`: JWT signing algorithm, defaults to `HS256`
 - `ACCESS_TOKEN_EXPIRE_MINUTES`: token lifetime in minutes, defaults to `10080`
@@ -183,13 +188,12 @@ configured. The **Confirm & Submit** action therefore stays disabled. JobsDeck
 records a submission only after a provider integration returns a confirmed
 success response.
 
-Candidate profile data is stored in the existing `users.data` JSONB document;
-drafts and answers are stored in the existing `applications.data` JSONB
-document. No new tables or migrations are required. The API filters each
-operation by the authenticated user ID. This project uses its own JWT and a
-direct PostgreSQL connection rather than Supabase Auth/PostgREST, so database
-RLS policies are not currently active; use a restricted database role or move
-to Supabase Auth before treating RLS as an additional security boundary.
+Candidate profiles, saved jobs, and applications are stored in Firestore
+collections. Resume PDFs are stored in private Firebase Storage objects. The
+deployed Firestore and Storage rules deny direct client access; the backend's
+service account bypasses those rules, so protected API routes must continue to
+enforce JWT authentication and user ownership. Never expose the service-account
+credentials to the frontend.
 
 ### Gmail Application Confirmations
 
@@ -261,15 +265,19 @@ python -m unittest discover -s backend/tests -v
 
 The frontend is a Vite single-page app. For the `workers.dev` deployment, use
 `frontend` as the working directory, run `npm run build`, then deploy with
-`npx wrangler deploy`. The included `frontend/wrangler.jsonc` points the Worker
-at the built `dist` assets and routes unknown paths to `index.html`. Do not
-deploy the source `frontend/` directory itself; its `index.html` references
-`/src/main.jsx` and will render blank in production.
+`npx wrangler deploy`. The included `frontend/wrangler.jsonc` serves the built
+`dist` assets and sends `/api/*` requests through `frontend/worker.js` to the
+backend. Set the Worker variable `API_BASE_URL` to the public HTTPS FastAPI
+base URL (for example, `https://api.example.com/api`). Without this variable,
+the Worker returns a clear `503` instead of sending API requests to static
+assets and returning `405`.
 
-Set `VITE_API_BASE_URL` in the Cloudflare build environment to the public HTTPS
-URL of the deployed FastAPI API, ending in `/api`; `/api` by itself only works
-when the backend is routed on the same origin. Add the deployed frontend origin
-to the backend's `CORS_ORIGINS` and set `FRONTEND_BASE_URL` to that origin.
+Set `VITE_GOOGLE_CLIENT_ID` in the Cloudflare build environment and
+`GOOGLE_CLIENT_ID` in the backend environment to the same Google OAuth Web
+client ID. Add the deployed Workers origin to its authorized JavaScript
+origins in Google Cloud. The client ID is public; no Google client secret is
+used by the browser. Add the deployed frontend origin to the backend's
+`CORS_ORIGINS` and set `FRONTEND_BASE_URL` to that origin.
 For Cloudflare Pages instead, set the project root to `frontend`, build command
 to `npm run build`, and build output directory to `dist`. Pages will use its
 SPA fallback for React Router routes when no top-level `404.html` is present.
@@ -280,6 +288,7 @@ SPA fallback for React Router routes when no top-level `404.html` is present.
 
 - `POST /api/auth/signup`
 - `POST /api/auth/login`
+- `POST /api/auth/google`
 - `GET /api/auth/me`
 
 ### Resume + Applications

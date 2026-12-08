@@ -273,12 +273,11 @@ class JobSourceUtilityTests(unittest.TestCase):
         self.assertEqual([job["title"] for job in selected], ["A0", "B0", "A1", "B1"])
 
     def test_source_cache_obeys_ttl(self):
-        with tempfile.TemporaryDirectory() as directory:
-            cache = SourceCache(str(Path(directory) / "cache.sqlite3"))
-            cache.set("key", [{"title": "Python Engineer"}], 60)
-            self.assertEqual(cache.get("key"), [{"title": "Python Engineer"}])
-            cache.set("expired", [], 0)
-            self.assertIsNone(cache.get("expired"))
+        cache = SourceCache()
+        cache.set("key", [{"title": "Python Engineer"}], 60)
+        self.assertEqual(cache.get("key"), [{"title": "Python Engineer"}])
+        cache.set("expired", [], 0)
+        self.assertIsNone(cache.get("expired"))
 
     def test_company_file_has_at_least_fifty_distinct_slugs(self):
         slugs = load_company_slugs({"company_slugs_file": "backend/company_slugs.json"})
@@ -313,7 +312,6 @@ class JobSourceUtilityTests(unittest.TestCase):
                 yaml.safe_dump(
                     {
                         "global": {
-                            "cache_path": str(root / "cache.sqlite3"),
                             "total_timeout_seconds": 2,
                             "query_templates": ["{query}"],
                             "location_templates": ["{location}"],

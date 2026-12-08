@@ -236,8 +236,8 @@ def missing_information(
     return list(dict.fromkeys(missing))
 
 
-def resume_version(text: str, original_file_b64: str = "") -> str:
-    source = original_file_b64 or text
+def resume_version(text: str, original_file_sha256: str = "") -> str:
+    source = original_file_sha256 or text
     return hashlib.sha256(source.encode("utf-8")).hexdigest() if source else ""
 
 
@@ -309,7 +309,10 @@ def prepare_application(job: dict, user: dict) -> dict:
         "profile": profile_payload,
         "resume": {
             "filename": resume_name,
-            "version": resume_version(resume_text, str(resume.get("originalFileB64") or "")),
+            "version": resume_version(
+                resume_text,
+                str(resume.get("originalFileSha256") or resume.get("originalFileB64") or ""),
+            ),
             "uploadedAt": resume.get("uploadedAt"),
         },
         "jobDescriptionVersion": job_description_version(job),

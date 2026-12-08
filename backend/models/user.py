@@ -22,6 +22,12 @@ class UserLogin(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
 
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(min_length=100, max_length=8192)
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class ApplicationStatus(str, Enum):
     DRAFT = "DRAFT"
     NEEDS_REVIEW = "NEEDS_REVIEW"
@@ -50,7 +56,8 @@ class ResumeDocument(BaseModel):
     text: str
     page_count: int = Field(alias="pageCount", default=1)
     uploaded_at: datetime = Field(alias="uploadedAt", default_factory=datetime.utcnow)
-    original_file_b64: str = Field(alias="originalFileB64")
+    storage_path: str = Field(alias="storagePath")
+    original_file_sha256: str = Field(alias="originalFileSha256")
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 

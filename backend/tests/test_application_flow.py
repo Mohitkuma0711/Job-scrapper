@@ -4,22 +4,57 @@ import asyncio
 import tempfile
 import unittest
 from datetime import date
-from pathlib import Path
+from io import BytesIO
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from starlette.datastructures import UploadFile
 
 import backend.routes.apply as apply_routes
 import backend.services.security as security
-from backend.database import LocalDatabase
 from backend.models.application import ApplicationDraftUpdate, CandidateProfile
 from backend.services.application_preparation import profile_for_user
+from backend.testing.in_memory_database import InMemoryDatabase
 
 
 class ApplicationPreparationFlowTests(unittest.TestCase):
+    def test_resume_upload_stores_private_storage_reference_not_file_bytes_in_firestore(self):
+        database = InMemoryDatabase()
+        user = {
+            "_id": "user-1",
+            "email": "candidate@example.com",
+            "name": "Candidate",
+        }
+        asyncio.run(database.users.insert_one(user))
+        uploaded_file = UploadFile(
+            filename="candidate.pdf",
+            file=BytesIO(b"%PDF-test"),
+        )
+
+        with (
+            patch.object(apply_routes, "get_database", return_value=database),
+            patch.object(
+                apply_routes,
+                "parse_resume_bytes",
+                return_value={"text": "Python experience.", "pageCount": 1, "preview": "Python", "sections": []},
+            ),
+            patch.object(
+                apply_routes,
+                "upload_resume_file",
+                return_value="resumes/user-1/test/candidate.pdf",
+            ),
+        ):
+            result = asyncio.run(apply_routes.upload_resume(uploaded_file, user))
+
+        stored_user = asyncio.run(database.users.find_one({"_id": "user-1"}))
+        self.assertEqual(stored_user["resume"]["storagePath"], "resumes/user-1/test/candidate.pdf")
+        self.assertEqual(len(stored_user["resume"]["originalFileSha256"]), 64)
+        self.assertNotIn("originalFileB64", stored_user["resume"])
+        self.assertEqual(result["resume"]["filename"], "candidate.pdf")
+
     def test_auto_apply_creates_review_draft_idempotently_without_submission(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = LocalDatabase(str(Path(directory) / "database.json"))
+            database = InMemoryDatabase()
             job_id = asyncio.run(
                 database.jobs.insert_one(
                     {
@@ -77,7 +112,7 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
 
     def test_changed_job_refreshes_draft_but_manual_handoff_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = LocalDatabase(str(Path(directory) / "database.json"))
+            database = InMemoryDatabase()
             job_id = asyncio.run(
                 database.jobs.insert_one(
                     {
@@ -147,7 +182,7 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
 
     def test_user_cannot_prepare_another_users_job(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = LocalDatabase(str(Path(directory) / "database.json"))
+            database = InMemoryDatabase()
             job_id = asyncio.run(
                 database.jobs.insert_one(
                     {
@@ -179,7 +214,7 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
 
     def test_submit_endpoint_never_marks_an_unsupported_provider_submitted(self):
         with tempfile.TemporaryDirectory() as directory:
-            database = LocalDatabase(str(Path(directory) / "database.json"))
+            database = InMemoryDatabase()
             application_id = asyncio.run(
                 database.applications.insert_one(
                     {

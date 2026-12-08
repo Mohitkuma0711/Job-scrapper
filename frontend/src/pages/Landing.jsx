@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import CreatorFooter, { CreatorSection } from "../components/CreatorFooter";
 import FaqSection from "../components/FaqSection";
+import GoogleSignInButton from "../components/GoogleSignInButton";
 import JobsDeckHeroScene from "../components/JobsDeckHeroScene";
 import LogoIntro from "../components/LogoIntro";
 import {
@@ -73,6 +74,21 @@ export default function Landing() {
       setLoading(false);
     }
   };
+
+  const handleGoogleCredential = useCallback(async (credential) => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await api.post("/auth/google", { credential });
+      login(response.data);
+      navigate("/dashboard");
+    } catch (requestError) {
+      setError(extractApiError(requestError));
+    } finally {
+      setLoading(false);
+    }
+  }, [login, navigate]);
 
   return (
     <div id="top" className="min-h-screen">
@@ -151,6 +167,18 @@ export default function Landing() {
                     <button type="button" aria-pressed={mode === "signup"} onClick={() => { setMode("signup"); setError(""); }}>Sign up</button>
                     <button type="button" aria-pressed={mode === "login"} onClick={() => { setMode("login"); setError(""); }}>Sign in</button>
                   </div>
+                </div>
+                <div className="mt-6">
+                  <GoogleSignInButton
+                    disabled={loading}
+                    onCredential={handleGoogleCredential}
+                    onError={setError}
+                  />
+                </div>
+                <div className="my-5 flex items-center gap-3 text-xs text-white/35" aria-hidden="true">
+                  <span className="h-px flex-1 bg-white/10" />
+                  <span>or continue with email</span>
+                  <span className="h-px flex-1 bg-white/10" />
                 </div>
                 <form className="auth-form" onSubmit={handleSubmit}>
                   {mode === "signup" ? (

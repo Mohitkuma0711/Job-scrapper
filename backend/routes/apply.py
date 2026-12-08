@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import base64
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -22,9 +22,11 @@ from backend.services.application_preparation import (
 from backend.services.application_providers import get_application_provider
 from backend.services.resume_parser import ResumeParserError, parse_resume_bytes
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
+from backend.storage import ResumeStorageError, upload_resume_file
 
 router = APIRouter(prefix="/api", tags=["apply"])
 MAX_RESUME_SIZE = 10 * 1024 * 1024
+MAX_RESUME_TEXT_SIZE = 750 * 1024
 
 
 class AutoApplyRequest(BaseModel):
@@ -132,15 +134,34 @@ async def upload_resume(
         parsed = await asyncio.to_thread(parse_resume_bytes, file_bytes)
     except ResumeParserError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if len(parsed["text"].encode("utf-8")) > MAX_RESUME_TEXT_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="The extracted resume text is too large to store safely. Upload a shorter resume.",
+        )
 
-    encoded_file = base64.b64encode(file_bytes).decode("utf-8")
+    try:
+        storage_path = await asyncio.to_thread(
+            upload_resume_file,
+            str(current_user["_id"]),
+            filename,
+            file.content_type or "application/pdf",
+            file_bytes,
+        )
+    except ResumeStorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
     resume_document = {
         "filename": filename,
         "contentType": file.content_type or "application/pdf",
         "text": parsed["text"],
         "pageCount": parsed["pageCount"],
         "uploadedAt": datetime.utcnow(),
-        "originalFileB64": encoded_file,
+        "storagePath": storage_path,
+        "originalFileSha256": hashlib.sha256(file_bytes).hexdigest(),
     }
 
     db = get_database()
@@ -213,7 +234,7 @@ async def auto_apply_to_job(
         if existing.get("status") in {"DRAFT", "NEEDS_REVIEW", "READY"}:
             current_resume_version = resume_version(
                 str(resume.get("text") or ""),
-                str(resume.get("originalFileB64") or ""),
+                str(resume.get("originalFileSha256") or resume.get("originalFileB64") or ""),
             )
             current_job_version = job_description_version(job)
             if (

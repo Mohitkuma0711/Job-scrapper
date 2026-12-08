@@ -5,7 +5,6 @@ global:
   cache_ttl_seconds: 600
   total_timeout_seconds: 45
   max_concurrent_sources: 10
-  cache_path: backend/.job_source_cache.sqlite3
   query_templates:
     - "{query}"
   location_templates:

@@ -1,19 +1,17 @@
 from __future__ import annotations
 
 import base64
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from backend.database import LocalDatabase
 from backend.integrations.gmail.gmail_oauth import GMAIL_SEND_SCOPE, authorization_url
 from backend.integrations.gmail.gmail_client import GmailDeliveryError, send_gmail_message
+from backend.testing.in_memory_database import InMemoryDatabase
 from backend.integrations.gmail.gmail_oauth import (
     GmailOAuthError,
     create_oauth_state,
@@ -128,8 +126,7 @@ class GmailClientTests(unittest.TestCase):
 
 class GmailNotificationFlowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.temp_directory = tempfile.TemporaryDirectory()
-        self.database = LocalDatabase(str(Path(self.temp_directory.name) / "database.json"))
+        self.database = InMemoryDatabase()
         self.user = {
             "_id": "user-1",
             "name": "Candidate",
@@ -140,9 +137,6 @@ class GmailNotificationFlowTests(unittest.IsolatedAsyncioTestCase):
                 "refreshTokenEncrypted": "encrypted-refresh-token",
             },
         }
-
-    async def asyncTearDown(self):
-        self.temp_directory.cleanup()
 
     async def _insert_application(self, status: str):
         result = await self.database.applications.insert_one(
