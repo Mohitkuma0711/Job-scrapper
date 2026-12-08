@@ -271,8 +271,8 @@ URL of the deployed FastAPI API, ending in `/api`; `/api` by itself only works
 when the backend is routed on the same origin. Add the deployed frontend origin
 to the backend's `CORS_ORIGINS` and set `FRONTEND_BASE_URL` to that origin.
 For Cloudflare Pages instead, set the project root to `frontend`, build command
-to `npm run build`, and build output directory to `dist`; `public/_redirects`
-preserves React Router routes on refresh.
+to `npm run build`, and build output directory to `dist`. Pages will use its
+SPA fallback for React Router routes when no top-level `404.html` is present.
 
 ## API Overview
 
