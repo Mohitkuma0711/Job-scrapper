@@ -73,9 +73,20 @@ export default function GoogleSignInButton({ disabled, onCredential, onError }) 
 
   if (!clientId) {
     return (
-      <p role="status" className="text-center text-xs text-white/45">
-        Google sign-in is not configured for this deployment.
-      </p>
+      <div className="space-y-2">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onError("Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the frontend and GOOGLE_CLIENT_ID in the backend.")}
+          className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-white/15 bg-white px-4 text-sm font-medium text-slate-800 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <span aria-hidden="true" className="text-base font-bold text-slate-600">G</span>
+          Continue with Google
+        </button>
+        <p role="status" className="text-center text-xs text-white/45">
+          Google sign-in requires OAuth configuration.
+        </p>
+      </div>
     );
   }
 
