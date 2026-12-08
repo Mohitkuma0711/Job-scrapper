@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
@@ -10,6 +11,8 @@ from google.cloud import storage
 
 from backend.config import get_settings
 from backend.firebase import firebase_credentials
+
+logger = logging.getLogger(__name__)
 
 
 class ResumeStorageError(RuntimeError):
@@ -37,6 +40,11 @@ def upload_resume_file(user_id: str, filename: str, content_type: str, file_byte
             timeout=30,
         )
     except (GoogleAPIError, GoogleAuthError, RuntimeError, ValueError) as exc:
+        logger.error(
+            "Firebase Storage upload failed (type=%s, status=%s).",
+            type(exc).__name__,
+            getattr(exc, "code", "unknown"),
+        )
         raise ResumeStorageError("Firebase Storage could not save the resume file.") from exc
 
     return object_name

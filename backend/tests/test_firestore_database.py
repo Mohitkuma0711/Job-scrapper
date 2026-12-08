@@ -4,11 +4,11 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from google.api_core.exceptions import AlreadyExists
+from google.api_core.exceptions import AlreadyExists, Forbidden
 
 import backend.database as database_module
 from backend.database import DuplicateRecordError, FirestoreCollection
-from backend.storage import upload_resume_file
+from backend.storage import ResumeStorageError, upload_resume_file
 
 
 class FakeSnapshot:
@@ -224,6 +224,28 @@ class FirestoreDatabaseTests(unittest.TestCase):
             if_generation_match=0,
             timeout=30,
         )
+
+    @patch("backend.storage.firebase_credentials", return_value=None)
+    @patch("backend.storage.get_settings")
+    @patch("backend.storage.storage.Client", side_effect=Forbidden("permission denied"))
+    def test_resume_storage_failure_logs_only_exception_type_and_status(
+        self,
+        _client_factory,
+        get_settings,
+        _credentials,
+    ):
+        get_settings.return_value = SimpleNamespace(
+            firebase_project_id="jobsdeck-test",
+            firebase_storage_bucket="jobsdeck-test.appspot.com",
+        )
+
+        with self.assertLogs("backend.storage", level="ERROR") as captured:
+            with self.assertRaises(ResumeStorageError):
+                upload_resume_file("user-1", "candidate.pdf", "application/pdf", b"%PDF-test")
+
+        self.assertIn("type=Forbidden", captured.output[0])
+        self.assertIn("status=403", captured.output[0])
+        self.assertNotIn("permission denied", captured.output[0])
 
 
 if __name__ == "__main__":
