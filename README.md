@@ -267,10 +267,11 @@ The frontend is a Vite single-page app. For the `workers.dev` deployment, use
 `frontend` as the working directory, run `npm run build`, then deploy with
 `npx wrangler deploy`. The included `frontend/wrangler.jsonc` serves the built
 `dist` assets and sends `/api/*` requests through `frontend/worker.js` to the
-backend. Set the Worker variable `API_BASE_URL` to the public HTTPS FastAPI
-base URL (for example, `https://api.example.com/api`). Without this variable,
-the Worker returns a clear `503` instead of sending API requests to static
-assets and returning `405`.
+backend. The non-secret Worker variable `API_BASE_URL` is configured in
+`frontend/wrangler.jsonc` and points to the deployed FastAPI API base URL.
+Update it there if the backend URL changes. Without this variable, the Worker
+returns a clear `503` instead of sending API requests to static assets and
+returning `405`.
 
 Set `VITE_GOOGLE_CLIENT_ID` in the Cloudflare build environment and
 `GOOGLE_CLIENT_ID` in the backend environment to the same Google OAuth Web

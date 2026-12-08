@@ -3,6 +3,9 @@
   "name": "job-scrapper",
   "compatibility_date": "2026-12-08",
   "main": "./worker.js",
+  "vars": {
+    "API_BASE_URL": "https://job-scrapper-1rok.onrender.com/api"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
