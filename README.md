@@ -253,7 +253,26 @@ python -m unittest discover -s backend/tests -v
 
 ### Frontend
 
-- `VITE_API_BASE_URL`: FastAPI base URL, default `http://localhost:8000/api`
+- `VITE_API_BASE_URL`: FastAPI base URL; Vite development proxies `/api` to
+  `http://127.0.0.1:8000`, while production must use the deployed backend URL
+  ending in `/api`.
+
+### Cloudflare
+
+The frontend is a Vite single-page app. For the `workers.dev` deployment, use
+`frontend` as the working directory, run `npm run build`, then deploy with
+`npx wrangler deploy`. The included `frontend/wrangler.jsonc` points the Worker
+at the built `dist` assets and routes unknown paths to `index.html`. Do not
+deploy the source `frontend/` directory itself; its `index.html` references
+`/src/main.jsx` and will render blank in production.
+
+Set `VITE_API_BASE_URL` in the Cloudflare build environment to the public HTTPS
+URL of the deployed FastAPI API, ending in `/api`; `/api` by itself only works
+when the backend is routed on the same origin. Add the deployed frontend origin
+to the backend's `CORS_ORIGINS` and set `FRONTEND_BASE_URL` to that origin.
+For Cloudflare Pages instead, set the project root to `frontend`, build command
+to `npm run build`, and build output directory to `dist`; `public/_redirects`
+preserves React Router routes on refresh.
 
 ## API Overview
 
