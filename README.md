@@ -161,6 +161,7 @@ The app will run on `http://localhost:5173`.
 - `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`: Google OAuth web-client credentials; backend only
 - `GMAIL_REDIRECT_URI`: exact backend OAuth callback URL registered in Google Cloud
 - `GMAIL_TOKEN_ENCRYPTION_KEY`: base64-encoded 32-byte key for encrypting Gmail refresh tokens at rest
+- `JWT_SECRET_KEY`: private random value used to sign Gmail OAuth state
 - `FRONTEND_BASE_URL`: JobsDeck origin used after OAuth and in notification links
 - `CORS_ORIGINS`: comma-separated frontend origins
 - `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`: optional Adzuna API credentials
@@ -329,10 +330,18 @@ SPA fallback for React Router routes when no top-level `404.html` is present.
 - `GET /api/jobs`
 - `POST /api/jobs/ui-copy`
 
+### Health
+
+- `GET /api/health` returns the cached database health result. The backend
+  refreshes this dependency check every 50 seconds.
+
 ## Notes
 
 - OpenAI-backed tailoring is used whenever `OPENAI_API_KEY` is available. If the key is missing or the request fails, the backend falls back to heuristic matching so the app still works locally.
-- LinkedIn, Indeed, Naukri, Glassdoor, Internshala, Unstop, and Wellfound are not scraped for job discovery; the dashboard provides pre-filled search links instead.
+- LinkedIn's public guest listings, Indeed, Internshala, and Glassdoor are
+  queried as best-effort sources. If a site blocks automated requests, the
+  dashboard reports that source as unavailable and retains direct search links
+  for LinkedIn, Indeed, Naukri, Glassdoor, Internshala, Unstop, and Wellfound.
 
 ## Suggested Next Steps
 

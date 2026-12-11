@@ -10,9 +10,11 @@ from backend.routes.jobs import router as jobs_router
 from backend.routes.gmail import router as gmail_router
 from backend.routes.notifications import router as notifications_router
 from backend.services.rate_limit import InMemoryRateLimitMiddleware
+from backend.services.health_monitor import HealthMonitor
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, debug=settings.debug)
+health_monitor = HealthMonitor(interval_seconds=50)
 
 app.add_middleware(InMemoryRateLimitMiddleware)
 
@@ -28,10 +30,12 @@ app.add_middleware(
 @app.on_event("startup")
 async def on_startup() -> None:
     await connect_to_database()
+    await health_monitor.start()
 
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
+    await health_monitor.stop()
     await close_database_connection()
 
 
@@ -43,12 +47,12 @@ async def unhandled_exception_handler(_, exc: Exception) -> JSONResponse:
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "service": settings.app_name}
+    return {"service": settings.app_name, **health_monitor.snapshot()}
 
 
 @app.get("/api/health")
 async def api_health() -> dict:
-    return {"status": "ok", "service": settings.app_name}
+    return {"service": settings.app_name, **health_monitor.snapshot()}
 
 
 @app.get("/")

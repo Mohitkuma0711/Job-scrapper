@@ -111,8 +111,28 @@ sources:
     reason: No verified public API or feed is configured; do not scrape the portal.
 
 legacy_sources:
-  careerflow:
+  linkedin:
     enabled: true
+    label: LinkedIn
+    max_results: 8
+    cache_ttl_seconds: 600
+  indeed:
+    enabled: true
+    label: Indeed
+    max_results: 8
+    cache_ttl_seconds: 600
+  internshala:
+    enabled: true
+    label: Internshala
+    max_results: 8
+    cache_ttl_seconds: 600
+  glassdoor:
+    enabled: true
+    label: Glassdoor
+    max_results: 6
+    cache_ttl_seconds: 600
+  careerflow:
+    enabled: false
     label: Careerflow
     max_results: 6
     cache_ttl_seconds: 600

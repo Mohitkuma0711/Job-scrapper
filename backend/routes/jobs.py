@@ -12,6 +12,10 @@ from backend.models.user import JobPreferences
 from backend.services.ai_tailor import generate_ui_copy, tailor_resume_for_job
 from backend.services.scraper import (
     is_ziprecruiter_supported,
+    scrape_glassdoor_public,
+    scrape_indeed_public,
+    scrape_internshala,
+    scrape_linkedin_public,
     scrape_careerflow_public,
     scrape_ziprecruiter_public,
 )
@@ -26,6 +30,15 @@ from backend.services.sources.manager import (
 )
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
+
+_LEGACY_SCRAPERS = {
+    "linkedin": scrape_linkedin_public,
+    "indeed": scrape_indeed_public,
+    "internshala": scrape_internshala,
+    "glassdoor": scrape_glassdoor_public,
+    "ziprecruiter": scrape_ziprecruiter_public,
+    "careerflow": scrape_careerflow_public,
+}
 
 
 class JobDiscoveryRequest(BaseModel):
@@ -136,13 +149,13 @@ async def discover_jobs(
 
     max_results = payload.max_results
     source_manager = JobSourceManager()
-    legacy_scrapers = [("careerflow", scrape_careerflow_public)]
     legacy_config = source_manager.config.get("legacy_sources", {})
-    if (
-        legacy_config.get("ziprecruiter", {}).get("enabled", False)
-        and is_ziprecruiter_supported(preferences)
-    ):
-        legacy_scrapers.append(("ziprecruiter", scrape_ziprecruiter_public))
+    legacy_scrapers = [
+        (name, scraper)
+        for name, scraper in _LEGACY_SCRAPERS.items()
+        if legacy_config.get(name, {}).get("enabled", False)
+        and (name != "ziprecruiter" or is_ziprecruiter_supported(preferences))
+    ]
     legacy_limit = max(2, max_results // max(len(legacy_scrapers), 1))
     public_sources_task = source_manager.fetch_all(
         query=preferences.get("jobRole", ""),

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     gmail_client_secret: Optional[str] = Field(default=None, alias="GMAIL_CLIENT_SECRET")
     gmail_redirect_uri: Optional[str] = Field(default=None, alias="GMAIL_REDIRECT_URI")
     gmail_token_encryption_key: Optional[str] = Field(default=None, alias="GMAIL_TOKEN_ENCRYPTION_KEY")
+    jwt_secret_key: Optional[str] = Field(default=None, alias="JWT_SECRET_KEY")
     frontend_base_url: str = Field(default="http://localhost:5173", alias="FRONTEND_BASE_URL")
 
     cors_origins: Annotated[list[str], NoDecode] = Field(
