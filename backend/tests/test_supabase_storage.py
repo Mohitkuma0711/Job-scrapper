@@ -32,6 +32,54 @@ class SupabaseStorageTests(unittest.TestCase):
 
     @patch("backend.storage.get_settings")
     @patch("backend.storage.requests.post")
+    def test_signed_url_is_absolute_and_quoted(self, post_request, get_settings):
+        post_request.return_value = FakeResponse(200, {"signedURL": "/object/sign/jobsdeck-private-resumes/resumes/u/a%20b.pdf?token=x"})
+        get_settings.return_value = self.settings
+
+        url = storage.create_resume_signed_url("resumes/u/a b.pdf", 300)
+
+        called_url = post_request.call_args.args[0]
+        self.assertIn("/storage/v1/object/sign/jobsdeck-private-resumes/resumes/u/a%20b.pdf", called_url)
+        self.assertEqual(post_request.call_args.kwargs["json"], {"expiresIn": 300})
+        self.assertEqual(
+            url,
+            "https://project.supabase.co/storage/v1/object/sign/jobsdeck-private-resumes/resumes/u/a%20b.pdf?token=x",
+        )
+
+    @patch("backend.storage.get_settings")
+    @patch("backend.storage.requests.post")
+    def test_signed_url_failure_is_sanitized(self, post_request, get_settings):
+        post_request.return_value = FakeResponse(403)
+        get_settings.return_value = self.settings
+
+        with self.assertRaises(ResumeStorageError) as raised:
+            storage.create_resume_signed_url("resumes/u/a.pdf")
+        self.assertNotIn("service-role-secret", str(raised.exception))
+
+    @patch("backend.storage.get_settings")
+    @patch("backend.storage.requests.delete")
+    def test_delete_removes_the_stored_object(self, delete_request, get_settings):
+        delete_request.return_value = FakeResponse(200)
+        get_settings.return_value = self.settings
+
+        storage.delete_resume_file("resumes/u/a b.pdf")
+
+        called_url = delete_request.call_args.args[0]
+        self.assertIn("/storage/v1/object/jobsdeck-private-resumes/resumes/u/a%20b.pdf", called_url)
+        self.assertEqual(delete_request.call_args.kwargs["headers"]["apikey"], "service-role-secret")
+
+    @patch("backend.storage.get_settings")
+    @patch("backend.storage.requests.delete")
+    def test_delete_failure_is_sanitized(self, delete_request, get_settings):
+        delete_request.return_value = FakeResponse(500)
+        get_settings.return_value = self.settings
+
+        with self.assertRaises(ResumeStorageError) as raised:
+            storage.delete_resume_file("resumes/u/a.pdf")
+        self.assertNotIn("service-role-secret", str(raised.exception))
+
+    @patch("backend.storage.get_settings")
+    @patch("backend.storage.requests.post")
     @patch("backend.storage.requests.get")
     def test_creates_private_bucket_and_uses_safe_resume_object_path(
         self,

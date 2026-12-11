@@ -27,6 +27,7 @@ HEAVY_PATHS = {
     "/api/applications/prepare",
     "/api/applications/auto-apply",
     "/api/resume/upload",
+    "/api/resume",
 }
 _DEFAULT_PRUNE_INTERVAL_SECONDS = 60.0
 

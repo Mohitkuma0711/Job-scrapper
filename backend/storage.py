@@ -89,6 +89,74 @@ def _ensure_private_bucket(base_url: str, bucket: str, service_key: str) -> None
         _ready_buckets.add(bucket_key)
 
 
+def _storage_target() -> tuple[str, str, str]:
+    settings = get_settings()
+    base_url = (settings.supabase_url or "").rstrip("/")
+    service_key = settings.supabase_service_role_key
+    bucket = settings.supabase_storage_bucket
+    if not base_url or not service_key:
+        raise ResumeStorageError(
+            "Supabase Storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+        )
+    return base_url, service_key, bucket
+
+
+def _quoted_object_path(object_name: str) -> str:
+    segments = [quote(segment, safe="") for segment in str(object_name).split("/") if segment]
+    if not segments:
+        raise ResumeStorageError("The stored resume path is empty.")
+    return "/".join(segments)
+
+
+def delete_resume_file(object_name: str) -> None:
+    if not object_name:
+        return
+    base_url, service_key, bucket = _storage_target()
+    try:
+        response = requests.delete(
+            f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/{_quoted_object_path(object_name)}",
+            headers=_storage_headers(service_key),
+            timeout=30,
+        )
+        response.raise_for_status()
+    except ResumeStorageError:
+        raise
+    except (requests.RequestException, ValueError) as exc:
+        logger.error(
+            "Supabase Storage delete failed (type=%s, status=%s).",
+            type(exc).__name__,
+            getattr(getattr(exc, "response", None), "status_code", "unknown"),
+        )
+        raise ResumeStorageError("Supabase Storage could not delete the resume file.") from exc
+
+
+def create_resume_signed_url(object_name: str, expires_in: int = 300) -> str:
+    if not object_name:
+        raise ResumeStorageError("The stored resume path is empty.")
+    base_url, service_key, bucket = _storage_target()
+    try:
+        response = requests.post(
+            f"{base_url}/storage/v1/object/sign/{quote(bucket, safe='')}/{_quoted_object_path(object_name)}",
+            headers=_storage_headers(service_key),
+            json={"expiresIn": int(expires_in)},
+            timeout=15,
+        )
+        response.raise_for_status()
+        signed_path = (response.json() or {}).get("signedURL") or ""
+    except ResumeStorageError:
+        raise
+    except (requests.RequestException, ValueError) as exc:
+        logger.error(
+            "Supabase Storage signing failed (type=%s, status=%s).",
+            type(exc).__name__,
+            getattr(getattr(exc, "response", None), "status_code", "unknown"),
+        )
+        raise ResumeStorageError("Supabase Storage could not create a download link.") from exc
+    if not signed_path:
+        raise ResumeStorageError("Supabase Storage returned an empty download link.")
+    return f"{base_url}/storage/v1{signed_path}" if signed_path.startswith("/") else signed_path
+
+
 def upload_resume_file(user_id: str, filename: str, content_type: str, file_bytes: bytes) -> str:
     settings = get_settings()
     base_url = (settings.supabase_url or "").rstrip("/")

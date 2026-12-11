@@ -25,7 +25,12 @@ from backend.services.resume_parser import ResumeParserError, parse_resume_bytes
 from backend.services.gemini_matcher import evaluate_or_reuse
 from backend.services.resume_matching import parse_resume_profile
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
-from backend.storage import ResumeStorageError, upload_resume_file
+from backend.storage import (
+    ResumeStorageError,
+    create_resume_signed_url,
+    delete_resume_file,
+    upload_resume_file,
+)
 
 router = APIRouter(prefix="/api", tags=["apply"])
 logger = logging.getLogger(__name__)
@@ -246,6 +251,101 @@ async def upload_resume(
         },
         "user": build_public_user(current_user).model_dump(by_alias=True),
     }
+
+
+def _stored_resume(current_user: dict) -> Optional[dict]:
+    resume = current_user.get("resume")
+    return resume if isinstance(resume, dict) and (resume.get("filename") or resume.get("storagePath")) else None
+
+
+def _resume_profile_summary(profile) -> dict:
+    if not isinstance(profile, dict):
+        return {"name": None, "topSkills": []}
+    skills: list[str] = []
+    for key in ("technical_skills", "technicalSkills", "skills"):
+        value = profile.get(key)
+        if isinstance(value, list):
+            skills.extend(str(item) for item in value if str(item).strip())
+    seen: list[str] = []
+    for skill in skills:
+        if skill not in seen:
+            seen.append(skill)
+    name = profile.get("full_name") or profile.get("fullName") or profile.get("name") or current_user.get("name")
+    return {"name": name, "topSkills": seen[:8]}
+
+
+@router.get("/resume")
+async def get_resume(current_user: dict = Depends(get_current_user)) -> dict:
+    resume = _stored_resume(current_user)
+    if resume is None:
+        return {"resume": None}
+    return {
+        "resume": {
+            "filename": resume.get("filename"),
+            "uploadedAt": _iso(resume.get("uploadedAt")),
+            "pageCount": resume.get("pageCount"),
+            "fileSize": resume.get("fileSize"),
+            "version": resume.get("version"),
+            "profileSummary": _resume_profile_summary(resume.get("profile")),
+        }
+    }
+
+
+@router.get("/resume/download")
+async def download_resume(current_user: dict = Depends(get_current_user)) -> dict:
+    resume = _stored_resume(current_user)
+    if resume is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a resume first.")
+    storage_path = resume.get("storagePath")
+    if not storage_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The stored resume file is no longer available. Upload it again.",
+        )
+    try:
+        url = await asyncio.to_thread(create_resume_signed_url, str(storage_path), 300)
+    except ResumeStorageError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    return {"url": url, "filename": resume.get("filename"), "expiresIn": 300}
+
+
+@router.delete("/resume")
+async def delete_resume(current_user: dict = Depends(get_current_user)) -> dict:
+    db = get_database()
+    stored = await db.users.find_one({"_id": current_user["_id"]})
+    resume = _stored_resume(stored or current_user)
+    if resume is None:
+        return {"message": "No resume to delete.", "resume": None}
+
+    storage_path = resume.get("storagePath")
+    if storage_path:
+        try:
+            await asyncio.to_thread(delete_resume_file, str(storage_path))
+        except ResumeStorageError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    user_id = str(current_user["_id"])
+    await db.users.update_one(
+        {"_id": current_user["_id"]},
+        {"$unset": ["resume"], "$set": {"updatedAt": datetime.now(timezone.utc)}},
+    )
+    current_user.pop("resume", None)
+    await _mark_saved_job_evaluations_stale(user_id)
+    return {"message": "Resume deleted.", "resume": None}
+
+
+async def _mark_saved_job_evaluations_stale(user_id: str) -> None:
+    """Match scores were computed against the deleted resume, so drop them until a new upload."""
+    db = get_database()
+    jobs = await db.jobs.find({"userId": user_id}).to_list(length=1000)
+    now = datetime.now(timezone.utc)
+    for job in jobs:
+        if "matchEvaluation" not in job and "matchScore" not in job:
+            continue
+        await db.jobs.update_one(
+            {"_id": job["_id"], "userId": user_id},
+            {"$unset": ["matchEvaluation", "matchScore", "matchCategory"], "$set": {"updatedAt": now}},
+        )
 
 
 @router.get("/applications")
