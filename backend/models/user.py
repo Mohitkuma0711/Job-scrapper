@@ -7,27 +7,6 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-class UserCreate(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
-
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
-
-
-class GoogleSignInRequest(BaseModel):
-    credential: str = Field(min_length=100, max_length=8192)
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class ApplicationStatus(str, Enum):
     DRAFT = "DRAFT"
     NEEDS_REVIEW = "NEEDS_REVIEW"
@@ -83,9 +62,3 @@ class UserPublic(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
 
-class TokenResponse(BaseModel):
-    access_token: str = Field(alias="accessToken")
-    token_type: str = Field(alias="tokenType", default="bearer")
-    user: UserPublic
-
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")

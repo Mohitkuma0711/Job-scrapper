@@ -1,23 +1,37 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
-from google.api_core.exceptions import AlreadyExists
-from google.api_core.exceptions import GoogleAPIError
-from google.auth.exceptions import DefaultCredentialsError, GoogleAuthError
-from google.cloud import firestore
-from google.cloud.firestore_v1.base_query import FieldFilter
-from google.cloud.firestore_v1.field_path import FieldPath
+import asyncpg
 
 from backend.config import get_settings
-from backend.firebase import firebase_credentials
 
-database: Optional["FirestoreDatabase"] = None
+pool: Optional[asyncpg.Pool] = None
+database: Optional["SupabaseDatabase"] = None
+
+_TABLES = {
+    "users": "jobsdeck_users",
+    "jobs": "jobsdeck_jobs",
+    "applications": "jobsdeck_applications",
+}
+_COLUMNS = {
+    "_id": "id",
+    "id": "id",
+    "userId": "user_id",
+    "email": "email",
+    "link": "link",
+    "jobLink": "job_link",
+    "createdAt": "created_at",
+    "updatedAt": "updated_at",
+    "appliedAt": "applied_at",
+}
+_SORTABLE_JSON_FIELDS = {"status", "name", "company", "title"}
 
 
 class DuplicateRecordError(RuntimeError):
@@ -32,8 +46,8 @@ class InsertOneResult:
 def _serialize_value(value: Any) -> Any:
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, dict):
@@ -43,163 +57,149 @@ def _serialize_value(value: Any) -> Any:
     return value
 
 
-def _stable_document_id(collection: str, values: tuple[str, ...]) -> str:
-    source = "\0".join((collection, *values))
-    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+def _coerce_datetime(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    return None
 
 
-class FirestoreQuery:
-    def __init__(self, collection: "FirestoreCollection", filter_: Optional[dict] = None):
+def _json_payload(document: dict) -> str:
+    return json.dumps(_serialize_value(document), ensure_ascii=False)
+
+
+class AsyncQuery:
+    def __init__(self, collection: "SupabaseCollection", filter_: Optional[dict] = None):
         self.collection = collection
         self.filter = filter_ or {}
         self.sort_key: Optional[str] = None
         self.sort_descending = True
 
-    def sort(self, key: str, direction: int = -1) -> "FirestoreQuery":
+    def sort(self, key: str, direction: int = -1) -> "AsyncQuery":
         self.sort_key = key
         self.sort_descending = direction < 0
         return self
 
     async def to_list(self, length: Optional[int] = None) -> list[dict]:
-        return await asyncio.to_thread(self._to_list_sync, length)
-
-    def _to_list_sync(self, length: Optional[int]) -> list[dict]:
-        if length is not None and length <= 0:
-            return []
-
-        query = self.collection._build_query(self.filter)
-        sort_field = self.sort_key or FieldPath.document_id()
-        direction = (
-            firestore.Query.DESCENDING
-            if self.sort_descending
-            else firestore.Query.ASCENDING
+        rows = await self.collection._select_rows(
+            filter_=self.filter,
+            sort_key=self.sort_key,
+            sort_descending=self.sort_descending,
+            limit=length,
         )
-        query = query.order_by(sort_field, direction=direction)
-        if length is not None:
-            query = query.limit(length)
-        documents = []
-        for item in query.stream():
-            document = self.collection._snapshot_to_document(item)
-            if document is not None:
-                documents.append(document)
-        return documents
+        return [self.collection._row_to_document(row) for row in rows]
 
 
-class FirestoreCollection:
-    _UNIQUE_FIELDS = {
-        "users": (
-            ("email", "user_email_index"),
-            ("googleSub", "google_identity_index"),
-        ),
-    }
-
-    def __init__(self, client: firestore.Client, collection_name: str):
-        self.client = client
+class SupabaseCollection:
+    def __init__(self, collection_name: str):
+        if collection_name not in _TABLES:
+            raise ValueError(f"Unknown database collection: {collection_name}")
         self.collection_name = collection_name
-        self.reference = client.collection(collection_name)
+        self.table_name = _TABLES[collection_name]
 
-    def find(self, filter_: Optional[dict] = None) -> FirestoreQuery:
-        return FirestoreQuery(self, filter_)
+    def find(self, filter_: Optional[dict] = None) -> AsyncQuery:
+        return AsyncQuery(self, filter_)
+
+    async def create_index(self, *args, **kwargs) -> None:
+        return None
 
     async def insert_one(self, document: dict) -> InsertOneResult:
-        stored_document = dict(document)
-        if self.collection_name == "users" and stored_document.get("email"):
-            stored_document["email"] = str(stored_document["email"]).strip().lower()
-        document_id = self._document_id(stored_document)
-        reference = self.reference.document(document_id)
-        payload = self._storage_payload(stored_document)
+        if pool is None:
+            raise RuntimeError("Supabase database pool is not initialized.")
 
+        row_id = str(document.get("_id") or uuid.uuid4())
+        stored = {**_serialize_value(document), "_id": row_id}
         try:
-            await asyncio.to_thread(self._insert_sync, reference, payload)
-        except AlreadyExists as exc:
+            async with pool.acquire() as connection:
+                if self.collection_name == "users":
+                    email = str(stored.get("email", "")).strip().lower()
+                    if not email:
+                        raise ValueError("A user record must have an email address.")
+                    await connection.execute(
+                        f"""
+                        INSERT INTO {self.table_name} (id, email, data)
+                        VALUES ($1, $2, $3::jsonb)
+                        """,
+                        row_id,
+                        email,
+                        _json_payload(stored),
+                    )
+                elif self.collection_name == "jobs":
+                    await connection.execute(
+                        f"""
+                        INSERT INTO {self.table_name} (id, user_id, link, created_at, updated_at, data)
+                        VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+                        """,
+                        row_id,
+                        str(stored.get("userId", "")),
+                        str(stored.get("link", "")),
+                        _coerce_datetime(stored.get("createdAt")) or datetime.now(timezone.utc),
+                        _coerce_datetime(stored.get("updatedAt")) or datetime.now(timezone.utc),
+                        _json_payload(stored),
+                    )
+                else:
+                    await connection.execute(
+                        f"""
+                        INSERT INTO {self.table_name} (id, user_id, job_link, applied_at, updated_at, data)
+                        VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+                        """,
+                        row_id,
+                        str(stored.get("userId", "")),
+                        str(stored.get("jobLink", "")),
+                        _coerce_datetime(stored.get("appliedAt")) or datetime.now(timezone.utc),
+                        _coerce_datetime(stored.get("updatedAt")) or datetime.now(timezone.utc),
+                        _json_payload(stored),
+                    )
+        except asyncpg.UniqueViolationError as exc:
             raise DuplicateRecordError("A record with the same unique key already exists.") from exc
 
-        return InsertOneResult(inserted_id=document_id)
-
-    def _insert_sync(self, reference, payload: dict) -> None:
-        if self.collection_name != "users":
-            reference.create(payload)
-            return
-
-        def create_user(transaction):
-            self._write_user_indexes(transaction, reference.id, None, payload)
-            transaction.create(reference, payload)
-
-        self._run_transaction(create_user)
+        return InsertOneResult(inserted_id=row_id)
 
     async def find_one(self, filter_: Optional[dict] = None) -> Optional[dict]:
-        return await asyncio.to_thread(self._find_one_sync, filter_ or {})
-
-    def _find_one_sync(self, filter_: dict) -> Optional[dict]:
-        indexed_id = self._indexed_user_id(filter_)
-        if indexed_id:
-            snapshot = self.reference.document(indexed_id).get()
-            document = self._snapshot_to_document(snapshot)
-            if document and self._matches(document, filter_):
-                return document
-
-        if "_id" in filter_:
-            snapshot = self.reference.document(str(filter_["_id"])).get()
-            document = self._snapshot_to_document(snapshot)
-            return document if document and self._matches(document, filter_) else None
-
-        query = self._build_query(filter_).limit(1)
-        snapshot = next(query.stream(), None)
-        return self._snapshot_to_document(snapshot) if snapshot else None
+        rows = await self._select_rows(filter_=filter_, limit=1)
+        return self._row_to_document(rows[0]) if rows else None
 
     async def update_one(self, filter_: dict, update: dict) -> None:
-        await asyncio.to_thread(self._update_one_sync, filter_, update.get("$set", {}))
-
-    def _update_one_sync(self, filter_: dict, updates: dict) -> None:
-        def update_record(transaction):
-            reference, snapshot = self._find_reference_in_transaction(transaction, filter_)
-            if snapshot is None or not snapshot.exists:
-                return
-
-            current = self._snapshot_to_document(snapshot)
-            if current is None:
-                return
-            if not self._matches(current, filter_):
-                return
-
-            merged = {**current, **_serialize_value(updates)}
-            if self.collection_name == "users":
-                merged["email"] = str(merged.get("email", "")).strip().lower()
-                self._write_user_indexes(transaction, reference.id, current, merged)
-            transaction.set(reference, self._storage_payload(merged))
-
-        self._run_transaction(update_record)
+        document = await self.find_one(filter_)
+        if document is None:
+            return
+        await self._save_document({**document, **_serialize_value(update.get("$set", {}))})
 
     async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
-        return await asyncio.to_thread(
-            self._update_one_if_sync,
-            filter_,
-            expected_data,
-            updates,
+        if self.collection_name not in {"applications", "users"}:
+            raise ValueError("Conditional updates are only supported for user and application records.")
+        if not filter_ or set(filter_) - {"_id", "userId"}:
+            raise ValueError("Conditional updates require an owner-scoped record ID.")
+        if pool is None:
+            raise RuntimeError("Supabase database pool is not initialized.")
+
+        where_clause, params = self._where_clause(filter_)
+        conditions = [where_clause.removeprefix("WHERE ")]
+        for key, value in expected_data.items():
+            params.extend((key, json.dumps(_serialize_value(value), ensure_ascii=False)))
+            conditions.append(f"data @> jsonb_build_object(${len(params) - 1}::text, ${len(params)}::jsonb)")
+        params.append(_json_payload(updates))
+        update_param = len(params)
+        if self.collection_name == "applications":
+            params.append(_coerce_datetime(updates.get("updatedAt")) or datetime.now(timezone.utc))
+            set_clause = f"data = data || ${update_param}::jsonb, updated_at = ${len(params)}"
+        else:
+            set_clause = f"data = data || ${update_param}::jsonb"
+
+        query = (
+            f"UPDATE {self.table_name} SET {set_clause} "
+            f"WHERE {' AND '.join(conditions)} RETURNING id"
         )
-
-    def _update_one_if_sync(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
-        def update_record(transaction):
-            reference, snapshot = self._find_reference_in_transaction(transaction, filter_)
-            if snapshot is None or not snapshot.exists:
-                return False
-
-            current = self._snapshot_to_document(snapshot)
-            if current is None:
-                return False
-            if not self._matches(current, filter_) or any(
-                current.get(key) != value for key, value in expected_data.items()
-            ):
-                return False
-
-            merged = {**current, **_serialize_value(updates)}
-            if self.collection_name == "users":
-                merged["email"] = str(merged.get("email", "")).strip().lower()
-                self._write_user_indexes(transaction, reference.id, current, merged)
-            transaction.set(reference, self._storage_payload(merged))
-            return True
-
-        return self._run_transaction(update_record)
+        async with pool.acquire() as connection:
+            result = await connection.fetchrow(query, *params)
+        return result is not None
 
     async def find_one_and_update(
         self,
@@ -208,289 +208,201 @@ class FirestoreCollection:
         upsert: bool = False,
         return_document: Any = None,
     ) -> Optional[dict]:
-        return await asyncio.to_thread(
-            self._find_one_and_update_sync,
-            filter_,
-            update,
-            upsert,
-        )
+        document = await self.find_one(filter_)
+        if document is not None:
+            updated = {**document, **_serialize_value(update.get("$set", {}))}
+            await self._save_document(updated)
+            return updated
+        if not upsert:
+            return None
 
-    def _find_one_and_update_sync(self, filter_: dict, update: dict, upsert: bool) -> Optional[dict]:
-        def update_record(transaction):
-            reference = self._reference_for_unique_filter(filter_)
-            snapshot = reference.get(transaction=transaction) if reference else None
-            if snapshot is not None and not snapshot.exists:
-                matches = list(self._build_query(filter_).limit(1).stream(transaction=transaction))
-                snapshot = matches[0] if matches else None
-                if snapshot is not None:
-                    reference = snapshot.reference
-            if reference is None:
-                query = self._build_query(filter_).limit(1)
-                matches = list(query.stream(transaction=transaction))
-                snapshot = matches[0] if matches else None
-                reference = snapshot.reference if snapshot else None
-
-            if snapshot is not None and snapshot.exists:
-                current = self._snapshot_to_document(snapshot)
-                if current is None:
-                    return None
-                if not self._matches(current, filter_):
-                    return None
-                merged = {**current, **_serialize_value(update.get("$set", {}))}
-                result_id = reference.id
-            elif upsert:
-                merged = {
-                    key: value
-                    for key, value in filter_.items()
-                    if key != "_id"
-                }
-                merged.update(_serialize_value(update.get("$setOnInsert", {})))
-                merged.update(_serialize_value(update.get("$set", {})))
-                result_id = str(filter_.get("_id") or self._document_id(merged))
-                reference = self.reference.document(result_id)
-            else:
-                return None
-
-            if self.collection_name == "users":
-                merged["email"] = str(merged.get("email", "")).strip().lower()
-                self._write_user_indexes(
-                    transaction,
-                    result_id,
-                    self._snapshot_to_document(snapshot) if snapshot and snapshot.exists else None,
-                    merged,
-                )
-            transaction.set(reference, self._storage_payload(merged))
-            return {**merged, "_id": result_id}
-
+        document = {
+            **{key: value for key, value in filter_.items() if key != "_id"},
+            **_serialize_value(update.get("$setOnInsert", {})),
+            **_serialize_value(update.get("$set", {})),
+        }
+        document_id = str(filter_.get("_id") or uuid.uuid4())
+        document["_id"] = document_id
         try:
-            return self._run_transaction(update_record)
-        except AlreadyExists as exc:
+            await self.insert_one(document)
+        except DuplicateRecordError:
+            existing = await self.find_one(filter_)
+            if existing is None:
+                raise
+            updated = {**existing, **_serialize_value(update.get("$set", {}))}
+            await self._save_document(updated)
+            return updated
+        return await self.find_one({"_id": document_id})
+
+    async def _save_document(self, document: dict) -> None:
+        if pool is None:
+            raise RuntimeError("Supabase database pool is not initialized.")
+
+        row_id = str(document["_id"])
+        payload = _json_payload(document)
+        try:
+            async with pool.acquire() as connection:
+                if self.collection_name == "users":
+                    await connection.execute(
+                        f"UPDATE {self.table_name} SET email = $2, data = $3::jsonb WHERE id = $1",
+                        row_id,
+                        str(document.get("email", "")).strip().lower(),
+                        payload,
+                    )
+                elif self.collection_name == "jobs":
+                    await connection.execute(
+                        f"""
+                        UPDATE {self.table_name}
+                        SET user_id = $2, link = $3, created_at = $4, updated_at = $5, data = $6::jsonb
+                        WHERE id = $1
+                        """,
+                        row_id,
+                        str(document.get("userId", "")),
+                        str(document.get("link", "")),
+                        _coerce_datetime(document.get("createdAt")) or datetime.now(timezone.utc),
+                        _coerce_datetime(document.get("updatedAt")) or datetime.now(timezone.utc),
+                        payload,
+                    )
+                else:
+                    await connection.execute(
+                        f"""
+                        UPDATE {self.table_name}
+                        SET user_id = $2, job_link = $3, applied_at = $4, updated_at = $5, data = $6::jsonb
+                        WHERE id = $1
+                        """,
+                        row_id,
+                        str(document.get("userId", "")),
+                        str(document.get("jobLink", "")),
+                        _coerce_datetime(document.get("appliedAt")) or datetime.now(timezone.utc),
+                        _coerce_datetime(document.get("updatedAt")) or datetime.now(timezone.utc),
+                        payload,
+                    )
+        except asyncpg.UniqueViolationError as exc:
             raise DuplicateRecordError("A record with the same unique key already exists.") from exc
 
-    def _find_reference_in_transaction(self, transaction, filter_: dict):
-        if "_id" in filter_:
-            reference = self.reference.document(str(filter_["_id"]))
-            return reference, reference.get(transaction=transaction)
+    def _where_clause(self, filter_: Optional[dict]) -> tuple[str, list[Any]]:
+        if not filter_:
+            return "", []
 
-        query = self._build_query(filter_).limit(1)
-        matches = list(query.stream(transaction=transaction))
-        if not matches:
-            return None, None
-        return matches[0].reference, matches[0]
+        clauses = []
+        params: list[Any] = []
+        for key, value in filter_.items():
+            column = _COLUMNS.get(key)
+            if column:
+                params.append(value)
+                clauses.append(f"{column} = ${len(params)}")
+            else:
+                params.extend((key, str(value)))
+                clauses.append(f"data ->> ${len(params) - 1} = ${len(params)}")
+        return "WHERE " + " AND ".join(clauses), params
 
-    def _build_query(self, filter_: dict):
-        query = self.reference
-        for field, value in filter_.items():
-            path = FieldPath.document_id() if field == "_id" else field
-            query = query.where(filter=FieldFilter(path, "==", _serialize_value(value)))
-        return query
+    def _order_by_clause(self, key: Optional[str], descending: bool) -> str:
+        direction = "DESC" if descending else "ASC"
+        column = _COLUMNS.get(key or "")
+        if column:
+            return f"ORDER BY {column} {direction}"
+        if key in _SORTABLE_JSON_FIELDS:
+            return f"ORDER BY data ->> '{key}' {direction}"
+        return "ORDER BY id DESC"
 
-    def _indexed_user_id(self, filter_: dict) -> Optional[str]:
-        if self.collection_name != "users":
-            return None
-        if filter_.get("email"):
-            index_name, value = "user_email_index", str(filter_["email"]).strip().lower()
-        elif filter_.get("googleSub"):
-            index_name, value = "google_identity_index", str(filter_["googleSub"])
+    async def _select_rows(
+        self,
+        filter_: Optional[dict] = None,
+        sort_key: Optional[str] = None,
+        sort_descending: bool = True,
+        limit: Optional[int] = None,
+    ) -> list[asyncpg.Record]:
+        if pool is None:
+            raise RuntimeError("Supabase database pool is not initialized.")
+        where_clause, params = self._where_clause(filter_)
+        if limit is not None:
+            params.append(max(0, int(limit)))
+            limit_clause = f"LIMIT ${len(params)}"
         else:
-            return None
+            limit_clause = ""
 
-        index_snapshot = self.client.collection(index_name).document(
-            self._index_document_id(value)
-        ).get()
-        if not index_snapshot.exists:
-            return None
-        return str((index_snapshot.to_dict() or {}).get("userId") or "")
-
-    def _write_user_indexes(self, transaction, document_id: str, previous: Optional[dict], updated: dict) -> None:
-        changes = []
-        for field, collection_name in self._UNIQUE_FIELDS.get(self.collection_name, ()):
-            previous_value = self._index_value(field, (previous or {}).get(field))
-            updated_value = self._index_value(field, updated.get(field))
-            if not previous_value and not updated_value:
-                continue
-
-            if previous_value == updated_value:
-                updated_reference = self.client.collection(collection_name).document(
-                    self._index_document_id(updated_value)
-                )
-                updated_snapshot = updated_reference.get(transaction=transaction)
-                if updated_snapshot.exists:
-                    if (updated_snapshot.to_dict() or {}).get("userId") != document_id:
-                        raise DuplicateRecordError(f"A user with this {field} already exists.")
-                    continue
-                matches = list(
-                    self.reference.where(
-                        filter=FieldFilter(field, "==", updated_value)
-                    ).limit(1).stream(transaction=transaction)
-                )
-                if matches and matches[0].id != document_id:
-                    raise DuplicateRecordError(f"A user with this {field} already exists.")
-                changes.append((None, None, updated_reference, updated_value))
-                continue
-
-            previous_reference = (
-                self.client.collection(collection_name).document(self._index_document_id(previous_value))
-                if previous_value
-                else None
-            )
-            updated_reference = (
-                self.client.collection(collection_name).document(self._index_document_id(updated_value))
-                if updated_value
-                else None
-            )
-            previous_snapshot = (
-                previous_reference.get(transaction=transaction)
-                if previous_reference is not None
-                else None
-            )
-            updated_snapshot = (
-                updated_reference.get(transaction=transaction)
-                if updated_reference is not None
-                else None
-            )
-            if (
-                updated_snapshot is not None
-                and updated_snapshot.exists
-                and (updated_snapshot.to_dict() or {}).get("userId") != document_id
-            ):
-                raise DuplicateRecordError(f"A user with this {field} already exists.")
-            if updated_value and (updated_snapshot is None or not updated_snapshot.exists):
-                matches = list(
-                    self.reference.where(
-                        filter=FieldFilter(field, "==", updated_value)
-                    ).limit(1).stream(transaction=transaction)
-                )
-                if matches and matches[0].id != document_id:
-                    raise DuplicateRecordError(f"A user with this {field} already exists.")
-            changes.append(
-                (previous_reference, previous_snapshot, updated_reference, updated_value)
-            )
-
-        for previous_reference, previous_snapshot, updated_reference, updated_value in changes:
-            if (
-                previous_reference is not None
-                and previous_snapshot is not None
-                and previous_snapshot.exists
-                and (previous_snapshot.to_dict() or {}).get("userId") == document_id
-            ):
-                transaction.delete(previous_reference)
-            if updated_reference is not None:
-                transaction.set(updated_reference, {"userId": document_id, "value": updated_value})
-
-    def _document_id(self, document: dict) -> str:
-        if document.get("_id"):
-            return str(document["_id"])
-        if self.collection_name == "jobs" and document.get("userId") and document.get("link"):
-            return _stable_document_id(
-                self.collection_name,
-                (str(document["userId"]), str(document["link"])),
-            )
-        if self.collection_name == "applications" and document.get("userId") and document.get("jobLink"):
-            return _stable_document_id(
-                self.collection_name,
-                (str(document["userId"]), str(document["jobLink"])),
-            )
-        return str(uuid.uuid4())
-
-    def _reference_for_unique_filter(self, filter_: dict):
-        if self.collection_name == "jobs" and filter_.get("userId") and filter_.get("link"):
-            document_id = _stable_document_id(
-                self.collection_name,
-                (str(filter_["userId"]), str(filter_["link"])),
-            )
-            return self.reference.document(document_id)
-        if self.collection_name == "applications" and filter_.get("userId") and filter_.get("jobLink"):
-            document_id = _stable_document_id(
-                self.collection_name,
-                (str(filter_["userId"]), str(filter_["jobLink"])),
-            )
-            return self.reference.document(document_id)
-        if filter_.get("_id"):
-            return self.reference.document(str(filter_["_id"]))
-        return None
-
-    @staticmethod
-    def _index_value(field: str, value: Any) -> Optional[str]:
-        if value is None or value == "":
-            return None
-        return str(value).strip().lower() if field == "email" else str(value)
-
-    @staticmethod
-    def _index_document_id(value: str) -> str:
-        return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-    @staticmethod
-    def _storage_payload(document: dict) -> dict:
-        return _serialize_value({key: value for key, value in document.items() if key != "_id"})
-
-    @staticmethod
-    def _snapshot_to_document(snapshot) -> Optional[dict]:
-        if snapshot is None or not snapshot.exists:
-            return None
-        return {**(snapshot.to_dict() or {}), "_id": snapshot.id}
-
-    @staticmethod
-    def _matches(document: dict, filter_: dict) -> bool:
-        return all(
-            str(document.get(key)) == str(value)
-            for key, value in filter_.items()
+        if self.collection_name == "users":
+            select_clause = "id, data, email"
+        elif self.collection_name == "jobs":
+            select_clause = "id, data, created_at, updated_at, user_id, link"
+        else:
+            select_clause = "id, data, applied_at, updated_at, user_id, job_link"
+        query = (
+            f"SELECT {select_clause} FROM {self.table_name} "
+            f"{where_clause} {self._order_by_clause(sort_key, sort_descending)} {limit_clause}"
         )
+        async with pool.acquire() as connection:
+            return await connection.fetch(query, *params)
 
-    def _run_transaction(self, callback):
-        transaction = self.client.transaction()
-        return firestore.transactional(callback)(transaction)
+    def _row_to_document(self, row: asyncpg.Record) -> dict:
+        data = row["data"]
+        if isinstance(data, str):
+            data = json.loads(data)
+        document = {**(dict(data) if data else {}), "_id": str(row["id"])}
 
-
-class FirestoreDatabase:
-    def __init__(self, client: firestore.Client):
-        self.client = client
-        self.users = FirestoreCollection(client, "users")
-        self.jobs = FirestoreCollection(client, "jobs")
-        self.applications = FirestoreCollection(client, "applications")
-
-
-def _create_firestore_client() -> firestore.Client:
-    settings = get_settings()
-    project_id = settings.firebase_project_id
-    if not project_id:
-        raise RuntimeError("Missing FIREBASE_PROJECT_ID. Configure your Firebase project before starting the API.")
-
-    try:
-        return firestore.Client(
-            project=project_id,
-            credentials=firebase_credentials("FIRESTORE_EMULATOR_HOST"),
-        )
-    except DefaultCredentialsError as exc:
-        raise RuntimeError(
-            "Firestore credentials are unavailable. Set FIREBASE_SERVICE_ACCOUNT_JSON, "
-            "configure Application Default Credentials, or use the Firestore emulator."
-        ) from exc
+        if self.collection_name == "users":
+            document["email"] = row["email"] or document.get("email")
+        else:
+            document["userId"] = row["user_id"] or document.get("userId")
+            if self.collection_name == "jobs":
+                document["link"] = row["link"] or document.get("link")
+                document["createdAt"] = row["created_at"] or document.get("createdAt")
+                document["updatedAt"] = row["updated_at"] or document.get("updatedAt")
+            else:
+                document["jobLink"] = row["job_link"] or document.get("jobLink")
+                document["appliedAt"] = row["applied_at"] or document.get("appliedAt")
+                document["updatedAt"] = row["updated_at"] or document.get("updatedAt")
+        return document
 
 
-async def connect_to_database() -> FirestoreDatabase:
-    global database
+class SupabaseDatabase:
+    def __init__(self, database_pool: asyncpg.Pool):
+        self.pool = database_pool
+        self.users = SupabaseCollection("users")
+        self.jobs = SupabaseCollection("jobs")
+        self.applications = SupabaseCollection("applications")
+
+
+async def connect_to_database() -> SupabaseDatabase:
+    global database, pool
     if database is not None:
         return database
 
-    client = await asyncio.to_thread(_create_firestore_client)
+    database_url = get_settings().supabase_db_url
+    if not database_url:
+        raise RuntimeError("SUPABASE_DB_URL is required to connect the JobsDeck database.")
+
+    database_pool = await asyncpg.create_pool(
+        dsn=database_url,
+        min_size=1,
+        max_size=10,
+        statement_cache_size=0,
+    )
+    schema_path = Path(__file__).resolve().parents[1] / "supabase" / "schema.sql"
     try:
-        await asyncio.to_thread(client.collection("_system").document("health").get)
-    except (GoogleAPIError, GoogleAuthError) as exc:
-        await asyncio.to_thread(client.close)
-        raise RuntimeError("Could not connect to Firebase Firestore. Check the project and service account.") from exc
-    database = FirestoreDatabase(client)
+        schema = schema_path.read_text(encoding="utf-8")
+        async with database_pool.acquire() as connection:
+            await connection.execute(schema)
+    except (OSError, asyncpg.PostgresError, ValueError) as exc:
+        await database_pool.close()
+        raise RuntimeError(
+            "Could not initialize the JobsDeck Supabase tables. Check SUPABASE_DB_URL and database permissions."
+        ) from exc
+
+    pool = database_pool
+    database = SupabaseDatabase(database_pool)
     return database
 
 
 async def close_database_connection() -> None:
-    global database
-    if database is not None:
-        await asyncio.to_thread(database.client.close)
+    global database, pool
+    if pool is not None:
+        await pool.close()
     database = None
+    pool = None
 
 
-def get_database() -> FirestoreDatabase:
+def get_database() -> SupabaseDatabase:
     if database is None:
-        raise RuntimeError("Firestore is not connected. Start the FastAPI app before using the database.")
+        raise RuntimeError("Supabase is not connected. Start the FastAPI app before using the database.")
     return database

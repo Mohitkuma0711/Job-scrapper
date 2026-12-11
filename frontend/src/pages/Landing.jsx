@@ -16,8 +16,20 @@ import {
 } from "../components/MarketingSections";
 import Navbar from "../components/Navbar";
 import ProductShowcase from "../components/ProductShowcase";
-import { api, extractApiError } from "../lib/api";
+import { extractApiError } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
+
+function getAuthErrorMessage(error) {
+  const messages = {
+    email_exists: "An account with this email already exists. Sign in instead.",
+    invalid_credentials: "Email or password is incorrect.",
+    invalid_email: "Enter a valid email address.",
+    weak_password: "Choose a stronger password.",
+    over_email_send_rate_limit: "Too many attempts. Wait a little and try again.",
+    provider_disabled: "This sign-in method is not enabled in Supabase Authentication.",
+  };
+  return messages[error?.code] || extractApiError(error);
+}
 
 function shouldShowIntro() {
   try {
@@ -29,7 +41,7 @@ function shouldShowIntro() {
 
 export default function Landing() {
   const navigate = useNavigate();
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, signIn, signUp, refreshUser, authError } = useAuth();
   const authRef = useRef(null);
   const brandRef = useRef(null);
   const [introActive, setIntroActive] = useState(shouldShowIntro);
@@ -60,35 +72,33 @@ export default function Landing() {
     setError("");
 
     try {
-      const endpoint = mode === "signup" ? "/auth/signup" : "/auth/login";
-      const payload =
-        mode === "signup"
-          ? { name: form.name, email: form.email, password: form.password }
-          : { email: form.email, password: form.password };
-      const response = await api.post(endpoint, payload);
-      login(response.data);
+      const credentials = { name: form.name, email: form.email, password: form.password };
+      if (mode === "signup") {
+        await signUp(credentials);
+      } else {
+        await signIn(credentials);
+      }
       navigate("/dashboard");
     } catch (requestError) {
-      setError(extractApiError(requestError));
+      setError(getAuthErrorMessage(requestError));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleCredential = useCallback(async (credential) => {
+  const handleGoogleSuccess = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const response = await api.post("/auth/google", { credential });
-      login(response.data);
+      await refreshUser();
       navigate("/dashboard");
     } catch (requestError) {
-      setError(extractApiError(requestError));
+      setError(getAuthErrorMessage(requestError));
     } finally {
       setLoading(false);
     }
-  }, [login, navigate]);
+  }, [navigate, refreshUser]);
 
   return (
     <div id="top" className="min-h-screen">
@@ -171,7 +181,7 @@ export default function Landing() {
                 <div className="mt-6">
                   <GoogleSignInButton
                     disabled={loading}
-                    onCredential={handleGoogleCredential}
+                    onSuccess={handleGoogleSuccess}
                     onError={setError}
                   />
                 </div>
@@ -195,7 +205,7 @@ export default function Landing() {
                     Password
                     <input className="input-shell" name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} placeholder="At least 8 characters" minLength={8} value={form.password} onChange={handleChange} required />
                   </label>
-                  {error ? <p role="alert" className="auth-error">{error}</p> : null}
+                  {error || authError ? <p role="alert" className="auth-error">{error || authError}</p> : null}
                   <button type="submit" className="primary-button w-full" disabled={loading}>
                     {loading ? <><span className="spinner-ring h-4 w-4 rounded-full" aria-hidden="true" />{mode === "signup" ? "Creating account" : "Signing in"}</> : mode === "signup" ? "Create account" : "Sign in"}
                   </button>

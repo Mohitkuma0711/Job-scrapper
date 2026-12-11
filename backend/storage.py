@@ -1,50 +1,112 @@
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
 
-from google.api_core.exceptions import GoogleAPIError
-from google.auth.exceptions import GoogleAuthError
-from google.cloud import storage
+import requests
 
 from backend.config import get_settings
-from backend.firebase import firebase_credentials
 
 logger = logging.getLogger(__name__)
+
+_ready_buckets: set[tuple[str, str]] = set()
+_bucket_lock = threading.Lock()
+_MAX_RESUME_SIZE = 10 * 1024 * 1024
 
 
 class ResumeStorageError(RuntimeError):
     pass
 
 
+def _storage_headers(service_key: str) -> dict[str, str]:
+    return {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+    }
+
+
+def _ensure_private_bucket(base_url: str, bucket: str, service_key: str) -> None:
+    bucket_key = (base_url, bucket)
+    if bucket_key in _ready_buckets:
+        return
+
+    with _bucket_lock:
+        if bucket_key in _ready_buckets:
+            return
+
+        headers = _storage_headers(service_key)
+        bucket_url = f"{base_url}/storage/v1/bucket/{quote(bucket, safe='')}"
+        response = requests.get(bucket_url, headers=headers, timeout=15)
+        if response.status_code == 404:
+            response = requests.post(
+                f"{base_url}/storage/v1/bucket",
+                headers=headers,
+                json={
+                    "id": bucket,
+                    "name": bucket,
+                    "public": False,
+                    "file_size_limit": _MAX_RESUME_SIZE,
+                    "allowed_mime_types": ["application/pdf"],
+                },
+                timeout=15,
+            )
+            if response.status_code == 409:
+                response = requests.get(bucket_url, headers=headers, timeout=15)
+            else:
+                response.raise_for_status()
+                _ready_buckets.add(bucket_key)
+                return
+        else:
+            response.raise_for_status()
+
+        bucket_settings = response.json()
+        if bucket_settings.get("public") is not False:
+            raise ResumeStorageError(
+                "The Supabase resume bucket must be private. Make it private before uploading resumes."
+            )
+        _ready_buckets.add(bucket_key)
+
+
 def upload_resume_file(user_id: str, filename: str, content_type: str, file_bytes: bytes) -> str:
     settings = get_settings()
-    if not settings.firebase_project_id or not settings.firebase_storage_bucket:
+    base_url = (settings.supabase_url or "").rstrip("/")
+    service_key = settings.supabase_service_role_key
+    bucket = settings.supabase_storage_bucket
+    if not base_url or not service_key:
         raise ResumeStorageError(
-            "Firebase Storage is not configured. Set FIREBASE_PROJECT_ID and FIREBASE_STORAGE_BUCKET."
+            "Supabase Storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
         )
 
-    object_name = f"resumes/{quote(str(user_id), safe='')}/{uuid4().hex}/{Path(filename).name}"
+    object_name = (
+        f"resumes/{quote(str(user_id), safe='')}/{uuid4().hex}/"
+        f"{quote(Path(filename).name, safe='')}"
+    )
+    headers = {
+        **_storage_headers(service_key),
+        "Content-Type": content_type,
+        "x-upsert": "false",
+    }
+
     try:
-        client = storage.Client(
-            project=settings.firebase_project_id,
-            credentials=firebase_credentials("STORAGE_EMULATOR_HOST"),
-        )
-        blob = client.bucket(settings.firebase_storage_bucket).blob(object_name)
-        blob.upload_from_string(
-            file_bytes,
-            content_type=content_type,
-            if_generation_match=0,
+        _ensure_private_bucket(base_url, bucket, service_key)
+        response = requests.post(
+            f"{base_url}/storage/v1/object/{quote(bucket, safe='')}/{object_name}",
+            headers=headers,
+            data=file_bytes,
             timeout=30,
         )
-    except (GoogleAPIError, GoogleAuthError, RuntimeError, ValueError) as exc:
+        response.raise_for_status()
+    except ResumeStorageError:
+        raise
+    except (requests.RequestException, ValueError) as exc:
         logger.error(
-            "Firebase Storage upload failed (type=%s, status=%s).",
+            "Supabase Storage upload failed (type=%s, status=%s).",
             type(exc).__name__,
-            getattr(exc, "code", "unknown"),
+            getattr(getattr(exc, "response", None), "status_code", "unknown"),
         )
-        raise ResumeStorageError("Firebase Storage could not save the resume file.") from exc
+        raise ResumeStorageError("Supabase Storage could not save the resume file.") from exc
 
     return object_name

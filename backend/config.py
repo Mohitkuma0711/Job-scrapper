@@ -11,18 +11,14 @@ class Settings(BaseSettings):
     app_name: str = Field(default="Resume Auto-Apply API", alias="APP_NAME")
     debug: bool = Field(default=True, alias="APP_DEBUG")
 
-    firebase_project_id: Optional[str] = Field(default=None, alias="FIREBASE_PROJECT_ID")
-    firebase_service_account_json: Optional[str] = Field(default=None, alias="FIREBASE_SERVICE_ACCOUNT_JSON")
-    firebase_storage_bucket: Optional[str] = Field(default=None, alias="FIREBASE_STORAGE_BUCKET")
-
-    jwt_secret_key: Optional[str] = Field(default=None, alias="JWT_SECRET_KEY")
-    jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
-    access_token_expire_minutes: int = Field(default=60 * 24 * 7, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
+    supabase_db_url: Optional[str] = Field(default=None, alias="SUPABASE_DB_URL")
+    supabase_url: Optional[str] = Field(default=None, alias="SUPABASE_URL")
+    supabase_service_role_key: Optional[str] = Field(default=None, alias="SUPABASE_SERVICE_ROLE_KEY")
+    supabase_storage_bucket: str = Field(default="jobsdeck-private-resumes", alias="SUPABASE_STORAGE_BUCKET")
 
     openai_api_key: Optional[str] = Field(default=None, alias="OPENAI_API_KEY")
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
     gemini_model: Optional[str] = Field(default=None, alias="GEMINI_MODEL")
-    google_client_id: Optional[str] = Field(default=None, alias="GOOGLE_CLIENT_ID")
 
     gmail_client_id: Optional[str] = Field(default=None, alias="GMAIL_CLIENT_ID")
     gmail_client_secret: Optional[str] = Field(default=None, alias="GMAIL_CLIENT_SECRET")

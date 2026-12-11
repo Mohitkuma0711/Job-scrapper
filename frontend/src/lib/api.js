@@ -1,32 +1,9 @@
 import axios from "axios";
-
-const STORAGE_KEY = "resume-autoapply-session";
+import { supabase } from "./supabase";
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
 });
-
-export function readSession() {
-  const rawValue = localStorage.getItem(STORAGE_KEY);
-  if (!rawValue) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(rawValue);
-  } catch {
-    localStorage.removeItem(STORAGE_KEY);
-    return null;
-  }
-}
-
-export function writeSession(session) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-}
-
-export function clearSession() {
-  localStorage.removeItem(STORAGE_KEY);
-}
 
 export function extractApiError(error) {
   const detail = error?.response?.data?.detail;
@@ -48,11 +25,11 @@ export function extractApiError(error) {
   return error?.response?.data?.error || error?.message || "Something went wrong.";
 }
 
-api.interceptors.request.use((config) => {
-  const session = readSession();
-  if (session?.token) {
+api.interceptors.request.use(async (config) => {
+  const { data } = await supabase?.auth.getSession() || { data: { session: null } };
+  if (data.session?.access_token) {
     config.headers = config.headers || {};
-    config.headers.Authorization = `Bearer ${session.token}`;
+    config.headers.Authorization = `Bearer ${data.session.access_token}`;
   }
 
   // Don't set Content-Type for FormData - let axios handle it with proper boundary
