@@ -51,7 +51,7 @@ def _user(**overrides) -> dict:
 class SearchJobsRouteTests(unittest.TestCase):
     def test_search_returns_live_provider_jobs_with_source_counts(self):
         user = _user()
-        aggregator = patch.object(jobs_routes, "ProviderAggregator")
+        aggregator = patch.object(jobs_routes, "get_provider_aggregator")
         with aggregator as aggregator_class, patch.object(security, "get_database", return_value=InMemoryDatabase()):
             aggregator_class.return_value.fetch_all = AsyncMock(
                 return_value=([dict(PIPELINE_JOB)], [], {"Jobiba": 1})
@@ -82,7 +82,7 @@ class SearchJobsRouteTests(unittest.TestCase):
         user = _user()
         other = {**PIPELINE_JOB, "jobId": "jobiba-2", "company": "Globex", "remoteMode": "Hybrid", "link": "https://jobiba.com/job/other"}
         with (
-            patch.object(jobs_routes, "ProviderAggregator") as aggregator_class,
+            patch.object(jobs_routes, "get_provider_aggregator") as aggregator_class,
             patch.object(security, "get_database", return_value=InMemoryDatabase()),
         ):
             aggregator_class.return_value.fetch_all = AsyncMock(return_value=([dict(PIPELINE_JOB), other], [], {"Jobiba": 2}))
@@ -119,7 +119,7 @@ class SearchJobsRouteTests(unittest.TestCase):
     def test_search_reports_an_empty_result_message(self):
         user = _user()
         with (
-            patch.object(jobs_routes, "ProviderAggregator") as aggregator_class,
+            patch.object(jobs_routes, "get_provider_aggregator") as aggregator_class,
             patch.object(security, "get_database", return_value=InMemoryDatabase()),
         ):
             aggregator_class.return_value.fetch_all = AsyncMock(return_value=([], [], {"Jobiba": 0}))
@@ -238,13 +238,19 @@ class StoredJobRouteTests(unittest.TestCase):
     def test_providers_status_reports_aggregator_health(self):
         user = _user()
         with (
-            patch.object(jobs_routes, "ProviderAggregator") as aggregator_class,
+            patch.object(jobs_routes, "get_provider_aggregator") as aggregator_class,
             patch.object(security, "get_database", return_value=InMemoryDatabase()),
         ):
             aggregator_class.return_value.status.return_value = [{"name": "jobiba", "label": "Jobiba", "available": True}]
             result = asyncio.run(jobs_routes.providers_status(current_user=user))
 
         self.assertEqual(result["providers"][0]["name"], "jobiba")
+
+    def test_providers_status_shares_aggregator_instance_across_requests(self):
+        jobs_routes._provider_aggregator = None
+        first = jobs_routes.get_provider_aggregator()
+        second = jobs_routes.get_provider_aggregator()
+        self.assertIs(first, second)
 
 
     def test_list_and_recommended_do_not_truncate_at_500_jobs(self):

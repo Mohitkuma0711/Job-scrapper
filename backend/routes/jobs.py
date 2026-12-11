@@ -10,6 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.database import get_database
 from backend.models.user import JobPreferences
 from backend.providers.aggregator import ProviderAggregator
+
+_provider_aggregator: Optional[ProviderAggregator] = None
+
+
+def get_provider_aggregator() -> ProviderAggregator:
+    """Return the process-wide ProviderAggregator so provider health stats persist across requests."""
+    global _provider_aggregator
+    if _provider_aggregator is None:
+        _provider_aggregator = ProviderAggregator()
+    return _provider_aggregator
 from backend.services.ai_tailor import generate_ui_copy, tailor_resume_for_job
 from backend.services.gemini_matcher import category_for_score, evaluate_or_reuse
 from backend.services.scraper import (
@@ -185,7 +195,7 @@ async def discover_jobs(
         location=search_location,
         filters=search_filters,
     )
-    provider_sources_task = ProviderAggregator().fetch_all(
+    provider_sources_task = get_provider_aggregator().fetch_all(
         query=search_query,
         location=search_location,
         filters=search_filters,
@@ -476,7 +486,7 @@ async def search_jobs(
         "experienceLevel": str(experience_level or preferences.get("experienceLevel") or ""),
         "max_results": max_results,
     }
-    jobs, warnings, source_counts = await ProviderAggregator().fetch_all(
+    jobs, warnings, source_counts = await get_provider_aggregator().fetch_all(
         query=search_query,
         location=search_location,
         filters=filters,
@@ -548,7 +558,7 @@ async def recommended_jobs(
 @router.get("/providers/status")
 async def providers_status(current_user: dict = Depends(get_current_user)) -> dict:
     await sync_usage_if_needed(current_user)
-    return {"providers": ProviderAggregator().status()}
+    return {"providers": get_provider_aggregator().status()}
 
 
 @router.post("/ui-copy")
