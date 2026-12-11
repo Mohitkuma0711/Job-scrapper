@@ -41,6 +41,7 @@ export default function Dashboard() {
   const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState("");
   const [warnings, setWarnings] = useState([]);
+  const [discoveryMessage, setDiscoveryMessage] = useState("");
   const [searchLinks, setSearchLinks] = useState([]);
   const [sourceCounts, setSourceCounts] = useState({});
   const [selectedApplication, setSelectedApplication] = useState(null);
@@ -70,6 +71,7 @@ export default function Dashboard() {
       setApplications(applicationsResponse.data.applications || []);
       setStats(jobsResponse.data.stats || stats);
       setWarnings([]);
+      setDiscoveryMessage("");
       setSourceCounts(jobsResponse.data.sourceCounts || {});
       setSearchLinks(jobsResponse.data.searchLinks || []);
 
@@ -109,6 +111,7 @@ export default function Dashboard() {
       setJobs(response.data.jobs || []);
       setStats(response.data.stats || stats);
       setWarnings(response.data.warnings || []);
+      setDiscoveryMessage(response.data.message || "");
       setSearchLinks(response.data.searchLinks || []);
       setSourceCounts(response.data.sourceCounts || {});
 
@@ -353,7 +356,9 @@ export default function Dashboard() {
           ) : (
             <div className="glass-panel mesh-card rounded-[32px] p-8 text-center">
               <h3 className="text-2xl font-bold text-white">No jobs yet</h3>
-              <p className="mt-3 text-sm text-white/[0.55]">Set a role and location above, then search for matches.</p>
+              <p className="mt-3 text-sm text-white/[0.55]">
+                {discoveryMessage || "Set a role and location above, then search for matches."}
+              </p>
             </div>
           )}
         </section>

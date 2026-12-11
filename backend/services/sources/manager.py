@@ -245,6 +245,49 @@ def dedupe_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique_jobs
 
 
+_ROLE_ALIASES = {
+    "sde": {"software", "engineer", "developer", "backend", "frontend", "fullstack", "full-stack"},
+    "software engineer": {"software", "engineer", "developer", "backend", "frontend", "fullstack", "full-stack"},
+    "software developer": {"software", "engineer", "developer", "backend", "frontend", "fullstack", "full-stack"},
+    "data analyst": {"data", "analyst", "analytics", "business-intelligence", "bi"},
+    "data scientist": {"data", "scientist", "machine-learning", "ml", "analytics"},
+}
+
+
+def filter_jobs_for_search(jobs: list[dict[str, Any]], query: str, location: str) -> list[dict[str, Any]]:
+    """Keep listings whose role and location match the user's explicit search."""
+    normalized_query = _normalize_text(query)
+    query_terms = {term for term in normalized_query.split() if len(term) > 1}
+    role_terms = _ROLE_ALIASES.get(normalized_query, query_terms)
+    normalized_location = _normalize_text(location)
+    location_terms = {
+        term for term in normalized_location.split() if len(term) > 1 and term not in {"india", "remote"}
+    }
+    remote_search = normalized_location in {"remote", "worldwide", "anywhere"}
+
+    filtered = []
+    for job in jobs:
+        title_terms = set(_normalize_text(str(job.get("title", ""))).split())
+        description_terms = set(_normalize_text(str(job.get("description", ""))).split())
+        job_location = _normalize_text(str(job.get("location", "")))
+
+        role_matches = not role_terms or bool(role_terms & title_terms)
+        if not role_matches and query_terms:
+            # A listing can use a different title while clearly naming every
+            # requested role term in its description.
+            role_matches = query_terms.issubset(description_terms)
+        if not role_matches:
+            continue
+
+        if not remote_search and location_terms:
+            location_matches = any(term in job_location.split() for term in location_terms)
+            worldwide_remote = "worldwide" in job_location
+            if not location_matches and not worldwide_remote:
+                continue
+        filtered.append(job)
+    return filtered
+
+
 def select_jobs_for_matching(jobs: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for job in jobs:

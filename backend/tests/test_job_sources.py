@@ -25,6 +25,7 @@ from backend.services.sources.manager import (
     JobSourceManager,
     dedupe_jobs,
     external_search_links,
+    filter_jobs_for_search,
     load_source_config,
     select_jobs_for_matching,
 )
@@ -271,6 +272,17 @@ class JobSourceUtilityTests(unittest.TestCase):
         ]
         selected = select_jobs_for_matching(jobs, 4)
         self.assertEqual([job["title"] for job in selected], ["A0", "B0", "A1", "B1"])
+
+    def test_search_filter_excludes_unrelated_role_and_location(self):
+        jobs = [
+            {"title": "Software Engineer", "location": "Delhi, India", "description": "Build APIs"},
+            {"title": "Freelance Copywriter", "location": "Worldwide", "description": "Write SEO content"},
+            {"title": "Backend Developer", "location": "Remote, USA", "description": "Build services"},
+        ]
+
+        filtered = filter_jobs_for_search(jobs, "SDE", "Delhi")
+
+        self.assertEqual([job["title"] for job in filtered], ["Software Engineer"])
 
     def test_source_cache_obeys_ttl(self):
         cache = SourceCache()

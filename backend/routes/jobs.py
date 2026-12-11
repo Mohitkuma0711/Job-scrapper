@@ -20,6 +20,7 @@ from backend.services.sources.manager import (
     JobSourceManager,
     dedupe_jobs,
     external_search_links,
+    filter_jobs_for_search,
     load_source_config,
     select_jobs_for_matching,
 )
@@ -176,19 +177,30 @@ async def discover_jobs(
         if source_error:
             source_errors.append(source_error)
     scraped_jobs = dedupe_jobs([*public_jobs, *legacy_jobs])
+    relevant_jobs = filter_jobs_for_search(
+        scraped_jobs,
+        preferences.get("jobRole", ""),
+        preferences.get("location", ""),
+    )
     search_links = external_search_links(
         source_manager.config,
         preferences.get("jobRole", ""),
         preferences.get("location", ""),
     )
 
-    if not scraped_jobs:
+    if not relevant_jobs:
+        no_result_message = "No matching public listings were available right now."
+        if scraped_jobs:
+            no_result_message = (
+                f"No listings matched {preferences.get('jobRole', 'your role')} in "
+                f"{preferences.get('location', 'your selected location')}. Try Remote or refine the role."
+            )
         return {
             "jobs": [],
             "warnings": source_errors,
             "sourceCounts": source_counts,
             "searchLinks": search_links,
-            "message": "No matching public listings were available right now.",
+            "message": no_result_message,
         }
 
     semaphore = asyncio.Semaphore(3)
@@ -198,7 +210,7 @@ async def discover_jobs(
             enrichment = await tailor_resume_for_job(resume_text, job)
             return {**job, **enrichment}
 
-    scoring_jobs = select_jobs_for_matching(scraped_jobs, max_results)
+    scoring_jobs = select_jobs_for_matching(relevant_jobs, max_results)
     enriched_jobs = await asyncio.gather(*[_enrich_job(job) for job in scoring_jobs])
     enriched_jobs.sort(key=lambda item: item.get("matchScore", 0), reverse=True)
 
