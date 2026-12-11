@@ -1,10 +1,10 @@
 global:
-  timeout_seconds: 12
+  timeout_seconds: 8
   retries: 2
   min_interval_seconds: 0.4
   cache_ttl_seconds: 600
-  total_timeout_seconds: 45
-  max_concurrent_sources: 10
+  total_timeout_seconds: 20
+  max_concurrent_sources: 6
   query_templates:
     - "{query}"
   location_templates:
@@ -12,7 +12,7 @@ global:
 
 sources:
   adzuna:
-    enabled: false
+    enabled: auto
     label: Adzuna
     api_key_env:
       app_id: ADZUNA_APP_ID
@@ -21,7 +21,7 @@ sources:
     max_pages: 2
     max_results: 10
   jooble:
-    enabled: false
+    enabled: auto
     label: Jooble
     api_key_env: JOOBLE_API_KEY
     max_pages: 1
@@ -63,21 +63,21 @@ sources:
     enabled: true
     label: Greenhouse
     company_slugs_file: backend/company_slugs.json
-    max_companies: 30
+    max_companies: 8
     max_pages: 1
     max_results: 10
   lever:
     enabled: true
     label: Lever
     company_slugs_file: backend/company_slugs.json
-    max_companies: 25
+    max_companies: 8
     max_pages: 1
     max_results: 10
   ashby:
     enabled: true
     label: Ashby
     company_slugs_file: backend/company_slugs.json
-    max_companies: 25
+    max_companies: 8
     max_pages: 1
     max_results: 10
   workable:
@@ -87,7 +87,7 @@ sources:
     max_pages: 1
     max_results: 10
   serpapi:
-    enabled: false
+    enabled: auto
     label: Google Jobs via SerpAPI
     api_key_env: SERPAPI_API_KEY
     site_domains:

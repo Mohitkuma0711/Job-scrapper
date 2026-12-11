@@ -15,7 +15,7 @@ import yaml
 from .adzuna import AdzunaSource
 from .arbeitnow import ArbeitnowSource
 from .ashby import AshbySource
-from .base import Job, JobSource
+from .base import Job, JobSource, get_env_value
 from .cache import SourceCache
 from .companies import load_company_slugs
 from .greenhouse import GreenhouseSource
@@ -120,7 +120,7 @@ class JobSourceManager:
         errors: list[str] = []
         counts: dict[str, int] = {}
         for name, source_config in configs.items():
-            if not source_config.get("enabled"):
+            if not _source_is_enabled(source_config):
                 continue
             if name not in SOURCE_TYPES:
                 label = source_config.get("label", name)
@@ -224,6 +224,20 @@ def _fetch_searches(
         if len(jobs) >= filters["max_results"]:
             break
     return jobs[: filters["max_results"]]
+
+
+def _source_is_enabled(source_config: dict[str, Any]) -> bool:
+    """Enable paid/official adapters automatically when their credentials exist."""
+    setting = source_config.get("enabled", False)
+    if setting != "auto":
+        return bool(setting)
+
+    key_config = source_config.get("api_key_env")
+    if isinstance(key_config, str):
+        return bool(get_env_value(key_config))
+    if isinstance(key_config, dict):
+        return bool(key_config) and all(get_env_value(str(name)) for name in key_config.values())
+    return False
 
 
 def dedupe_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:

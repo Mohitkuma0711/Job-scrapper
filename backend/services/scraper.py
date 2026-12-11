@@ -196,7 +196,7 @@ def scrape_linkedin_public(preferences: dict, max_results: int = 6) -> list[dict
         link = link_node["href"].split("?")[0]
         try:
             description = _fetch_linkedin_description(link)
-        except requests.RequestException:
+        except (requests.RequestException, SourceUnavailableError):
             description = _text(card)
 
         jobs.append(
