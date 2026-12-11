@@ -11,13 +11,14 @@ async def main():
     if not apps:
         print("No applications found.")
     for app in apps:
-        # Try common fields that might reference uploaded resumes/files
-        data = app.get("data", {}) or {}
+        # SupabaseCollection flattens JSONB data keys onto the top-level document dict.
+        resume = app.get("resume") if isinstance(app.get("resume"), dict) else {}
         resume_fields = [
-            data.get("resumePath"),
-            data.get("filePath"),
-            data.get("resume_url"),
-            data.get("url"),
+            resume.get("storagePath"),
+            app.get("resumePath"),
+            app.get("filePath"),
+            app.get("resume_url"),
+            app.get("url"),
         ]
         resume_ref = next((r for r in resume_fields if r), None)
         print(json.dumps({
@@ -26,7 +27,7 @@ async def main():
             "jobLink": app.get("jobLink"),
             "appliedAt": app.get("appliedAt"),
             "resume_ref": resume_ref,
-        }, indent=2, ensure_ascii=False))
+        }, indent=2, ensure_ascii=False, default=str))
         print("-" * 40)
 
     await close_database_connection()

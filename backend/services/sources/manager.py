@@ -4,13 +4,17 @@ import asyncio
 import hashlib
 import json
 import logging
-import re
-import unicodedata
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus
 
 import yaml
+
+from backend.services.duplicate_detector import (
+    dedupe_records as _dedupe_records,
+    normalize_text as _normalize_text,
+    normalize_url as _normalize_url,
+)
 
 from .adzuna import AdzunaSource
 from .arbeitnow import ArbeitnowSource
@@ -241,22 +245,7 @@ def _source_is_enabled(source_config: dict[str, Any]) -> bool:
 
 
 def dedupe_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    unique_jobs = []
-    seen_urls: set[str] = set()
-    seen_identity: set[tuple[str, str, str]] = set()
-    for job in jobs:
-        link = _normalize_url(str(job.get("link", "")))
-        identity = tuple(
-            _normalize_text(str(job.get(field, ""))) for field in ("title", "company", "location")
-        )
-        if (link and link in seen_urls) or (identity[0] and identity[1] and identity in seen_identity):
-            continue
-        if link:
-            seen_urls.add(link)
-        if identity[0] and identity[1]:
-            seen_identity.add(identity)
-        unique_jobs.append(job)
-    return unique_jobs
+    return _dedupe_records(jobs)
 
 
 _ROLE_ALIASES = {
@@ -348,31 +337,6 @@ def external_search_links(config: dict[str, Any], query: str, location: str) -> 
 def load_source_config(config_path: Path | None = None) -> dict[str, Any]:
     path = config_path or (_BACKEND_DIR / "job_sources.yaml")
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-
-
-def _normalize_text(value: str) -> str:
-    normalized = unicodedata.normalize("NFKC", value).casefold()
-    return " ".join(re.sub(r"[^\w]+", " ", normalized).split())
-
-
-def _normalize_url(value: str) -> str:
-    if not value:
-        return ""
-    parsed = urlsplit(value.strip())
-    query = [
-        (key, val)
-        for key, val in parse_qsl(parsed.query, keep_blank_values=True)
-        if not key.casefold().startswith("utm_") and key.casefold() not in {"ref", "source"}
-    ]
-    return urlunsplit(
-        (
-            parsed.scheme.casefold(),
-            parsed.netloc.casefold(),
-            parsed.path.rstrip("/"),
-            urlencode(sorted(query)),
-            "",
-        )
-    )
 
 
 def _cache_key(name: str, searches: list[tuple[str, str]], filters: dict[str, Any]) -> str:
