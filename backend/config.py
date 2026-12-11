@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = Field(default="Resume Auto-Apply API", alias="APP_NAME")
     debug: bool = Field(default=True, alias="APP_DEBUG")
+    trusted_proxy: bool = Field(default=False, alias="TRUSTED_PROXY")
 
     supabase_db_url: Optional[str] = Field(default=None, alias="SUPABASE_DB_URL")
     supabase_url: Optional[str] = Field(default=None, alias="SUPABASE_URL")
