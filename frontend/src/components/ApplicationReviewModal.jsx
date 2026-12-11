@@ -106,8 +106,9 @@ export default function ApplicationReviewModal({ application: initialApplication
         tab?.close();
         setFeedback("Your browser blocked a new tab. Use the employer application link below.");
       }
-    } catch {
+    } catch (requestError) {
       tab?.close();
+      setError(extractApiError(requestError));
     }
   };
 
