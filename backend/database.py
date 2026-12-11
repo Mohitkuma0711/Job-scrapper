@@ -5,7 +5,6 @@ import json
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
 import asyncpg
@@ -32,11 +31,6 @@ _COLUMNS = {
     "appliedAt": "applied_at",
 }
 _SORTABLE_JSON_FIELDS = {"status", "name", "company", "title"}
-
-
-def _schema_statements(schema: str) -> list[str]:
-    """Split this project's simple DDL file into independently committed statements."""
-    return [statement.strip() for statement in schema.split(";") if statement.strip()]
 
 
 class DuplicateRecordError(RuntimeError):
@@ -383,21 +377,26 @@ async def connect_to_database() -> SupabaseDatabase:
         max_size=10,
         statement_cache_size=0,
     )
-    schema_path = Path(__file__).resolve().parents[1] / "supabase" / "schema.sql"
     try:
-        schema = schema_path.read_text(encoding="utf-8")
         async with database_pool.acquire() as connection:
-            # The shared Supabase pooler has a short default statement timeout.
-            # Run each idempotent DDL statement independently so a completed table
-            # creation is not rolled back because a later index operation is slow.
-            await connection.execute("SET statement_timeout = '60s'")
-            for statement in _schema_statements(schema):
-                await connection.execute(statement)
+            missing_tables = []
+            for table_name in _TABLES.values():
+                exists = await connection.fetchval("SELECT to_regclass($1)", f"public.{table_name}")
+                if exists is None:
+                    missing_tables.append(table_name)
+            if missing_tables:
+                raise RuntimeError(
+                    "JobsDeck database tables are missing. Run supabase/schema.sql in the Supabase SQL Editor "
+                    f"before starting the API (missing: {', '.join(missing_tables)})."
+                )
     except (OSError, asyncpg.PostgresError, ValueError) as exc:
         await database_pool.close()
         raise RuntimeError(
             "Could not initialize the JobsDeck Supabase tables. Check SUPABASE_DB_URL and database permissions."
         ) from exc
+    except RuntimeError:
+        await database_pool.close()
+        raise
 
     pool = database_pool
     database = SupabaseDatabase(database_pool)

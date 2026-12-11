@@ -107,10 +107,11 @@ only for Gmail notifications.
    connection URI, and set `SUPABASE_URL` plus `SUPABASE_SERVICE_ROLE_KEY` in
    the backend environment only. Use a Supabase session-pooler URI if the
    direct database host is not reachable from Render.
-2. On backend startup, JobsDeck creates its namespaced
-   `jobsdeck_users`, `jobsdeck_jobs`, and `jobsdeck_applications` tables and
-   indexes from `supabase/schema.sql`. Row-level security is enabled; only the
-   trusted backend database connection accesses these tables.
+2. In the Supabase SQL Editor, run `supabase/schema.sql` once to create the
+   namespaced `jobsdeck_users`, `jobsdeck_jobs`, and `jobsdeck_applications`
+   tables and indexes. This keeps schema changes out of the production
+   connection pooler. Row-level security is enabled; only the trusted backend
+   database connection accesses these tables.
 3. On the first resume upload, the backend creates the configured private
    Storage bucket (`jobsdeck-private-resumes` by default) if it does not exist.
    The service-role key stays on the backend. If the bucket already exists as

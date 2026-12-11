@@ -7,7 +7,7 @@ from unittest.mock import patch
 import asyncpg
 
 import backend.database as database_module
-from backend.database import DuplicateRecordError, SupabaseCollection, _schema_statements
+from backend.database import DuplicateRecordError, SupabaseCollection
 
 
 class FakeConnection:
@@ -117,15 +117,6 @@ class SupabaseDatabaseTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "SUPABASE_DB_URL"):
                 asyncio.run(database_module.connect_to_database())
-
-    def test_schema_is_split_into_independent_statements(self):
-        statements = _schema_statements("CREATE TABLE test (id int); CREATE INDEX test_idx ON test (id);")
-
-        self.assertEqual(
-            statements,
-            ["CREATE TABLE test (id int)", "CREATE INDEX test_idx ON test (id)"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()
