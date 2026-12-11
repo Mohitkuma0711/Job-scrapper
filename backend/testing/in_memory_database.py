@@ -7,6 +7,55 @@ from typing import Any, Optional
 from backend.database import DuplicateRecordError, InsertOneResult
 
 
+def _split_path(path: str) -> list[str]:
+    segments = [segment for segment in str(path).split(".") if segment]
+    if not segments:
+        raise ValueError(f"Invalid update path: {path!r}")
+    return segments
+
+
+def _unset_paths(update: dict) -> list[str]:
+    unset = update.get("$unset") or {}
+    return list(unset.keys()) if isinstance(unset, dict) else [str(path) for path in unset]
+
+
+def _assign(document: dict, path: str, value) -> None:
+    segments = _split_path(path)
+    target = document
+    for segment in segments[:-1]:
+        child = target.get(segment)
+        if not isinstance(child, dict):
+            child = {}
+            target[segment] = child
+        target = child
+    target[segments[-1]] = value
+
+
+def _remove(document: dict, path: str) -> None:
+    segments = _split_path(path)
+    target = document
+    for segment in segments[:-1]:
+        target = target.get(segment)
+        if not isinstance(target, dict):
+            return
+    target.pop(segments[-1], None)
+
+
+def _apply_operators(document: dict, update: dict) -> dict:
+    """Mirror the SQL: top-level keys replace wholesale, dotted keys set nested values, $unset removes paths."""
+    top_level = {}
+    nested = {}
+    for path, value in update.get("$set", {}).items():
+        target = nested if "." in str(path) else top_level
+        target[path] = value
+    merged = {**document, **top_level}
+    for path, value in nested.items():
+        _assign(merged, path, value)
+    for path in _unset_paths(update):
+        _remove(merged, path)
+    return merged
+
+
 class InMemoryQuery:
     def __init__(self, collection: "InMemoryCollection", filter_: Optional[dict] = None):
         self.collection = collection
@@ -75,7 +124,7 @@ class InMemoryCollection:
     async def update_one(self, filter_: dict, update: dict) -> None:
         document = await self.find_one(filter_)
         if document is not None:
-            self.records[document["_id"]] = {**document, **update.get("$set", {})}
+            self.records[document["_id"]] = _apply_operators(document, update)
 
     async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
         with self.database._lock:
@@ -103,15 +152,14 @@ class InMemoryCollection:
         if document is None:
             if not upsert:
                 return None
-            document = {
-                **{key: value for key, value in filter_.items() if key != "_id"},
-                **update.get("$setOnInsert", {}),
-                **update.get("$set", {}),
-            }
+            document = _apply_operators(
+                {**{key: value for key, value in filter_.items() if key != "_id"}, **update.get("$setOnInsert", {})},
+                update,
+            )
             document_id = str(filter_.get("_id") or uuid.uuid4())
             self.records[document_id] = {**document, "_id": document_id}
             return dict(self.records[document_id])
-        updated = {**document, **update.get("$set", {})}
+        updated = _apply_operators(document, update)
         self.records[document["_id"]] = updated
         return dict(updated)
 

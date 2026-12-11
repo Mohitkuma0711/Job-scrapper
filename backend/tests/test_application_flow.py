@@ -48,10 +48,46 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
             result = asyncio.run(apply_routes.upload_resume(uploaded_file, user))
 
         stored_user = asyncio.run(database.users.find_one({"_id": "user-1"}))
-        self.assertEqual(stored_user["resume"]["storagePath"], "resumes/user-1/test/candidate.pdf")
-        self.assertEqual(len(stored_user["resume"]["originalFileSha256"]), 64)
-        self.assertNotIn("originalFileB64", stored_user["resume"])
+        stored_resume = stored_user["resume"]
+        self.assertEqual(stored_resume["filename"], "candidate.pdf")
+        self.assertEqual(stored_resume["storagePath"], "resumes/user-1/test/candidate.pdf")
+        self.assertEqual(stored_resume["text"], "Python experience.")
+        self.assertEqual(stored_resume["pageCount"], 1)
+        self.assertEqual(stored_resume["fileSize"], len(b"%PDF-test"))
+        self.assertEqual(stored_resume["version"], 1)
+        self.assertEqual(stored_resume["profile"], {"technical_skills": ["python"]})
+        self.assertEqual(len(stored_resume["originalFileSha256"]), 64)
+        self.assertNotIn("originalFileB64", stored_resume)
         self.assertEqual(result["resume"]["filename"], "candidate.pdf")
+        self.assertEqual(result["resume"]["version"], 1)
+
+    def test_resume_upload_after_reupload_bumps_version_and_replaces_document(self):
+        database = InMemoryDatabase()
+        user = {
+            "_id": "user-1",
+            "email": "candidate@example.com",
+            "name": "Candidate",
+            "resume": {"filename": "old.pdf", "text": "old", "version": 3, "staleKey": True},
+        }
+        asyncio.run(database.users.insert_one(user))
+        uploaded_file = UploadFile(filename="new.pdf", file=BytesIO(b"%PDF-new"))
+
+        with (
+            patch.object(apply_routes, "get_database", return_value=database),
+            patch.object(
+                apply_routes,
+                "parse_resume_bytes",
+                return_value={"text": "New text.", "pageCount": 2, "preview": "New", "sections": []},
+            ),
+            patch.object(apply_routes, "upload_resume_file", return_value="resumes/user-1/new.pdf"),
+            patch.object(apply_routes, "parse_resume_profile", return_value={"technical_skills": []}),
+        ):
+            asyncio.run(apply_routes.upload_resume(uploaded_file, user))
+
+        stored_resume = asyncio.run(database.users.find_one({"_id": "user-1"}))["resume"]
+        self.assertEqual(stored_resume["filename"], "new.pdf")
+        self.assertEqual(stored_resume["version"], 4)
+        self.assertNotIn("staleKey", stored_resume)
 
     def test_auto_apply_creates_review_draft_idempotently_without_submission(self):
         with tempfile.TemporaryDirectory() as directory:

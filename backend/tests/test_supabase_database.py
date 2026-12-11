@@ -55,6 +55,32 @@ class SupabaseDatabaseTests(unittest.TestCase):
     def tearDown(self):
         database_module.pool = self.previous_pool
 
+    def test_update_one_unsets_and_sets_nested_paths(self):
+        asyncio.run(
+            SupabaseCollection("users").update_one(
+                {"_id": "user-1"},
+                {"$set": {"resume": {"filename": "a.pdf"}, "resume.version": 2}, "$unset": ["resume.storagePath"]},
+            )
+        )
+
+        query, params = self.connection.executed[0]
+        self.assertIn("data = data || $2::jsonb", query)
+        self.assertIn("jsonb_set(data, $3::text[], $4::jsonb, true)", query)
+        self.assertIn("data = data #- $5::text[]", query)
+        self.assertEqual(json.loads(params[1]), {"resume": {"filename": "a.pdf"}})
+        self.assertEqual(params[2], ["resume", "version"])
+        self.assertEqual(json.loads(params[3]), 2)
+        self.assertEqual(params[4], ["resume", "storagePath"])
+
+    def test_update_one_with_nothing_to_set_still_builds_valid_clause(self):
+        asyncio.run(SupabaseCollection("users").update_one({"_id": "user-1"}, {"$set": {}, "$unset": ["resume.text"]}))
+
+        query, params = self.connection.executed[0]
+        self.assertIn("data = data || $2::jsonb", query)
+        self.assertIn("data = data #- $3::text[]", query)
+        self.assertEqual(json.loads(params[1]), {})
+        self.assertEqual(params[2], ["resume", "text"])
+
     def test_user_insert_uses_supabase_user_id_and_normalized_email(self):
         result = asyncio.run(
             SupabaseCollection("users").insert_one(

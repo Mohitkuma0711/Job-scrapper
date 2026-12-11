@@ -74,6 +74,11 @@ def _json_payload(document: dict) -> str:
     return json.dumps(_serialize_value(document), ensure_ascii=False)
 
 
+def _unset_paths(update: dict) -> list[str]:
+    unset = update.get("$unset") or {}
+    return list(unset.keys()) if isinstance(unset, dict) else [str(path) for path in unset]
+
+
 class AsyncQuery:
     def __init__(self, collection: "SupabaseCollection", filter_: Optional[dict] = None):
         self.collection = collection
@@ -171,10 +176,27 @@ class SupabaseCollection:
         rows = await self._select_rows(filter_=filter_, limit=1)
         return self._row_to_document(rows[0]) if rows else None
 
+    @staticmethod
+    def _split_path(path: str) -> list[str]:
+        segments = [segment for segment in str(path).split(".") if segment]
+        if not segments:
+            raise ValueError(f"Invalid update path: {path!r}")
+        return segments
+
     def _build_update_set_clause(self, updates: dict, params: list[Any]) -> str:
+        # jsonb || is shallow: a top-level key replaces whatever was stored under it.
         serialized = _serialize_value(updates)
-        params.append(json.dumps(serialized, ensure_ascii=False))
+        top_level = {key: value for key, value in serialized.items() if "." not in key}
+        nested = {key: value for key, value in serialized.items() if "." in key}
+        params.append(json.dumps(top_level, ensure_ascii=False))
         assignments = [f"data = data || ${len(params)}::jsonb"]
+        if nested:
+            for path, value in nested.items():
+                segments = self._split_path(path)
+                params.extend((segments, json.dumps(_serialize_value(value), ensure_ascii=False)))
+                assignments.append(
+                    f"data = jsonb_set(data, ${len(params) - 1}::text[], ${len(params)}::jsonb, true)"
+                )
 
         if self.collection_name == "users":
             if "email" in serialized:
@@ -207,17 +229,28 @@ class SupabaseCollection:
 
         return ", ".join(assignments)
 
+    def _build_unset_clause(self, paths: list[str], params: list[Any]) -> list[str]:
+        assignments = []
+        for path in paths:
+            segments = self._split_path(path)
+            params.append(segments)
+            assignments.append(f"data = data #- ${len(params)}::text[]")
+        return assignments
+
     async def _atomic_update_one(
         self,
         filter_: dict,
         updates: dict,
         *,
         returning: bool = False,
+        unset: Optional[list[str]] = None,
     ) -> Optional[asyncpg.Record]:
         if pool is None:
             raise RuntimeError("Supabase database pool is not initialized.")
         where_clause, params = self._where_clause(filter_)
         set_clause = self._build_update_set_clause(updates, params)
+        if unset:
+            set_clause = ", ".join([set_clause, *self._build_unset_clause(unset, params)])
         target_clause = (
             f"WHERE id IN (SELECT id FROM {self.table_name} {where_clause} ORDER BY id DESC LIMIT 1)"
             if where_clause
@@ -236,15 +269,18 @@ class SupabaseCollection:
 
     async def update_one(self, filter_: dict, update: dict) -> None:
         updates = update.get("$set", {})
-        if not updates:
+        unset = _unset_paths(update)
+        if not updates and not unset:
             return
-        await self._atomic_update_one(filter_, updates, returning=False)
+        await self._atomic_update_one(filter_, updates, returning=False, unset=unset)
 
     async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
         if self.collection_name not in {"applications", "users"}:
             raise ValueError("Conditional updates are only supported for user and application records.")
         if not filter_ or set(filter_) - {"_id", "userId"}:
             raise ValueError("Conditional updates require an owner-scoped record ID.")
+        if "$unset" in updates:
+            raise ValueError("Conditional updates only support a $set update.")
         if pool is None:
             raise RuntimeError("Supabase database pool is not initialized.")
 
@@ -271,10 +307,14 @@ class SupabaseCollection:
         return_document: Any = None,
     ) -> Optional[dict]:
         updates = update.get("$set", {})
-        row = await self._atomic_update_one(filter_, updates, returning=True)
-        if row is not None:
-            return self._row_to_document(row)
-        if not upsert:
+        unset = _unset_paths(update)
+        if updates or unset:
+            row = await self._atomic_update_one(filter_, updates, returning=True, unset=unset)
+            if row is not None:
+                return self._row_to_document(row)
+            if not upsert:
+                return None
+        elif not upsert:
             return None
 
         document = {

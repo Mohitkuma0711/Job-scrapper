@@ -211,14 +211,17 @@ async def upload_resume(
             detail=str(exc),
         ) from exc
 
+    previous_resume = current_user.get("resume") or {}
     resume_document = {
         "filename": filename,
         "contentType": file.content_type or "application/pdf",
+        "fileSize": len(file_bytes),
         "text": parsed["text"],
         "pageCount": parsed["pageCount"],
         "uploadedAt": datetime.now(timezone.utc),
         "storagePath": storage_path,
         "originalFileSha256": hashlib.sha256(file_bytes).hexdigest(),
+        "version": int(previous_resume.get("version") or 0) + 1,
         "profile": await parse_resume_profile(parsed["text"]),
     }
 
@@ -236,6 +239,7 @@ async def upload_resume(
             "filename": resume_document["filename"],
             "pageCount": resume_document["pageCount"],
             "uploadedAt": _iso(resume_document["uploadedAt"]),
+            "version": resume_document["version"],
             "preview": parsed["preview"],
             "sections": parsed["sections"],
             "profile": resume_document["profile"],
