@@ -336,7 +336,7 @@ class JobSourceUtilityTests(unittest.TestCase):
                 {"healthy": HealthyTestSource, "broken": FailingTestSource},
             ):
                 first = asyncio.run(manager.fetch_all("Python", "Noida", {}))
-                second = asyncio.run(manager.fetch_all("Python", "Noida", {}))
+                second = asyncio.run(JobSourceManager(config_path).fetch_all("Python", "Noida", {}))
 
         self.assertEqual(len(first[0]), 1)
         self.assertEqual(first[2], {"Healthy": 1, "Broken": 0})

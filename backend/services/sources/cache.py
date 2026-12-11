@@ -36,3 +36,7 @@ class SourceCache:
             while len(self._entries) >= self.MAX_ENTRIES and cache_key not in self._entries:
                 self._entries.pop(next(iter(self._entries)))
             self._entries[cache_key] = (now + ttl_seconds, payload)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()

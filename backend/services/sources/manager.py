@@ -46,14 +46,17 @@ SOURCE_TYPES: dict[str, type[JobSource]] = {
     "serpapi": SerpApiSource,
     "usajobs": USAJobsSource,
 }
+_shared_source_cache = SourceCache()
 
 
 class JobSourceManager:
-    def __init__(self, config_path: Path | None = None):
+    def __init__(self, config_path: Path | None = None, cache: SourceCache | None = None):
         self.config_path = config_path or (_BACKEND_DIR / "job_sources.yaml")
         self.config = load_source_config(self.config_path)
         self.global_config = self.config.get("global", {})
-        self.cache = SourceCache()
+        # Managers are created per API request. Keep one process-wide cache so
+        # repeat searches reuse source responses during the configured TTL.
+        self.cache = cache or _shared_source_cache
 
     async def fetch_legacy_source(
         self,
