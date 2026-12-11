@@ -172,7 +172,10 @@ async def discover_jobs(
 
     resume_text = (current_user.get("resume") or {}).get("text")
     if not resume_text:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a resume before generating match scores.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "RESUME_REQUIRED", "message": "Upload a resume to continue"},
+        )
 
     max_results = payload.max_results
     source_manager = JobSourceManager()

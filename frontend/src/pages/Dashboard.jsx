@@ -8,7 +8,7 @@ import JobCard from "../components/JobCard";
 import SkeletonCard from "../components/SkeletonCard";
 import StatCard from "../components/StatCard";
 import StatusBadge from "../components/StatusBadge";
-import { api, extractApiError } from "../lib/api";
+import { api, extractApiError, isResumeRequired } from "../lib/api";
 import { useAuth } from "../lib/auth-context";
 
 const blankPreferences = {
@@ -40,6 +40,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState("");
+  const [resumeRequired, setResumeRequired] = useState(false);
   const [warnings, setWarnings] = useState([]);
   const [discoveryMessage, setDiscoveryMessage] = useState("");
   const [searchLinks, setSearchLinks] = useState([]);
@@ -52,6 +53,10 @@ export default function Dashboard() {
     setPreferences({ ...blankPreferences, ...(user?.preferences || {}) });
     setDashboardCopy((currentCopy) => currentCopy || fallbackCopy(user?.name));
   }, [user]);
+
+  useEffect(() => {
+    setResumeRequired(!user?.resume?.text);
+  }, [user?.resume?.text]);
 
   const loadUiCopy = async (nextStats) => {
     try {
@@ -131,7 +136,11 @@ export default function Dashboard() {
       const applicationsResponse = await api.get("/applications");
       setApplications(applicationsResponse.data.applications || []);
     } catch (requestError) {
-      setError(extractApiError(requestError));
+      if (isResumeRequired(requestError)) {
+        setResumeRequired(true);
+      } else {
+        setError(extractApiError(requestError));
+      }
     } finally {
       setDiscovering(false);
       setLoading(false);
@@ -152,6 +161,10 @@ export default function Dashboard() {
       )));
       return response.data;
     } catch (requestError) {
+      if (isResumeRequired(requestError)) {
+        setResumeRequired(true);
+        return;
+      }
       throw new Error(extractApiError(requestError));
     }
   };
@@ -243,6 +256,13 @@ export default function Dashboard() {
                 </select>
               </label>
             </div>
+
+            {resumeRequired ? (
+              <p className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+                Upload your resume to find matches.{" "}
+                <Link className="font-semibold underline" to="/upload">Upload a resume</Link>
+              </p>
+            ) : null}
 
             {error ? <p className="mt-4 rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
 

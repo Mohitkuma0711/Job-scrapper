@@ -5,6 +5,8 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 import backend.routes.apply as apply_routes
+import backend.routes.jobs as jobs_routes
+import backend.services.security as security
 from backend.services.rate_limit import HEAVY_PATHS
 from backend.storage import ResumeStorageError
 from backend.testing.in_memory_database import InMemoryDatabase
@@ -113,8 +115,47 @@ class ResumeRoutesTests(unittest.TestCase):
             asyncio.run(self.database.users.find_one({"_id": "user-1"}))["resume"]["filename"], "candidate.pdf"
         )
 
+    def test_delete_succeeds_when_the_storage_object_is_already_gone(self):
+        with (
+            self._patch_db(),
+            patch.object(apply_routes, "delete_resume_file") as delete_file,
+            patch.object(apply_routes, "create_resume_signed_url"),
+        ):
+            delete_file.return_value = None
+            result = asyncio.run(apply_routes.delete_resume(_user()))
+
+        self.assertIsNone(result["resume"])
+        self.assertNotIn("resume", asyncio.run(self.database.users.find_one({"_id": "user-1"})))
+
+    def test_discover_requires_a_resume_after_delete(self):
+        self._delete_with_resume()
+        user = asyncio.run(self.database.users.find_one({"_id": "user-1"}))
+        user["preferences"] = {"jobRole": "Python Developer"}
+        with patch.object(jobs_routes, "get_database", return_value=self.database):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(jobs_routes.discover_jobs(jobs_routes.JobDiscoveryRequest(), user))
+
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail["code"], "RESUME_REQUIRED")
+        self.assertEqual(raised.exception.detail["message"], "Upload a resume to continue")
+
+    def test_prepare_requires_a_resume_after_delete(self):
+        asyncio.run(self.database.jobs.insert_one({"_id": "job-1", "userId": "user-1", "link": "https://example.com/j"}))
+        self._delete_with_resume()
+        user = asyncio.run(self.database.users.find_one({"_id": "user-1"}))
+        with self._patch_db(), patch.object(security, "get_database", return_value=self.database):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(apply_routes.auto_apply_to_job(payload=apply_routes.AutoApplyRequest(jobId="job-1"), current_user=user))
+
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail["code"], "RESUME_REQUIRED")
+
     def test_resume_delete_is_a_heavy_rate_limited_path(self):
         self.assertIn("/api/resume", HEAVY_PATHS)
+
+    def _delete_with_resume(self):
+        with self._patch_db(), patch.object(apply_routes, "delete_resume_file"):
+            return asyncio.run(apply_routes.delete_resume(_user()))
 
 
 if __name__ == "__main__":

@@ -376,7 +376,7 @@ async def auto_apply_to_job(
     if not resume.get("text"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Upload a resume before preparing an application.",
+            detail={"code": "RESUME_REQUIRED", "message": "Upload a resume to continue"},
         )
 
     job_url = str(job.get("link") or "")

@@ -25,6 +25,10 @@ export function extractApiError(error) {
   return error?.response?.data?.error || error?.message || "Something went wrong.";
 }
 
+export function isResumeRequired(error) {
+  return error?.response?.data?.detail?.code === "RESUME_REQUIRED";
+}
+
 api.interceptors.request.use(async (config) => {
   const { data } = await supabase?.auth.getSession() || { data: { session: null } };
   if (data.session?.access_token) {

@@ -79,6 +79,14 @@ class SupabaseStorageTests(unittest.TestCase):
         self.assertNotIn("service-role-secret", str(raised.exception))
 
     @patch("backend.storage.get_settings")
+    @patch("backend.storage.requests.delete")
+    def test_delete_treats_a_missing_object_as_success(self, delete_request, get_settings):
+        delete_request.return_value = FakeResponse(404)
+        get_settings.return_value = self.settings
+
+        storage.delete_resume_file("resumes/u/gone.pdf")
+
+    @patch("backend.storage.get_settings")
     @patch("backend.storage.requests.post")
     @patch("backend.storage.requests.get")
     def test_creates_private_bucket_and_uses_safe_resume_object_path(

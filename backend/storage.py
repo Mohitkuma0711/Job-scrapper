@@ -118,7 +118,9 @@ def delete_resume_file(object_name: str) -> None:
             headers=_storage_headers(service_key),
             timeout=30,
         )
-        response.raise_for_status()
+        # A missing object already satisfies the caller's intent to delete it.
+        if response.status_code != 404:
+            response.raise_for_status()
     except ResumeStorageError:
         raise
     except (requests.RequestException, ValueError) as exc:
