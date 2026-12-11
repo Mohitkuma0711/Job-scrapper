@@ -267,19 +267,24 @@ async def list_jobs(
     jobs = await db.jobs.find({"userId": str(current_user["_id"])}).sort("createdAt", -1).to_list(length=limit)
     applications = await db.applications.find({"userId": str(current_user["_id"])}).to_list(length=200)
     preferences = current_user.get("preferences") or {}
+    visible_jobs = filter_jobs_for_search(
+        jobs,
+        preferences.get("jobRole", ""),
+        preferences.get("location", ""),
+    )
     source_counts: dict[str, int] = {}
-    for job in jobs:
+    for job in visible_jobs:
         source = str(job.get("source") or "Unknown")
         source_counts[source] = source_counts.get(source, 0) + 1
     return {
-        "jobs": [_serialize_job(document) for document in jobs],
+        "jobs": [_serialize_job(document) for document in visible_jobs],
         "sourceCounts": source_counts,
         "searchLinks": external_search_links(
             load_source_config(),
             preferences.get("jobRole", ""),
             preferences.get("location", ""),
         ),
-        "stats": _dashboard_stats(jobs, applications, current_user),
+        "stats": _dashboard_stats(visible_jobs, applications, current_user),
         "user": build_public_user(current_user).model_dump(by_alias=True),
     }
 
