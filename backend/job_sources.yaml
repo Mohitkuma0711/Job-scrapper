@@ -37,7 +37,7 @@ sources:
     max_pages: 1
     max_results: 10
   weworkremotely:
-    enabled: true
+    enabled: false
     label: We Work Remotely
     feeds:
       - https://weworkremotely.com/categories/remote-programming-jobs.rss
@@ -50,17 +50,17 @@ sources:
     max_pages: 2
     max_results: 10
   arbeitnow:
-    enabled: true
+    enabled: false
     label: Arbeitnow
     max_pages: 2
     max_results: 10
   hackernews:
-    enabled: true
+    enabled: false
     label: Hacker News Who Is Hiring
     max_pages: 1
     max_results: 10
   greenhouse:
-    enabled: true
+    enabled: false
     label: Greenhouse
     company_slugs_file: backend/company_slugs.json
     max_companies: 8
@@ -74,7 +74,7 @@ sources:
     max_pages: 1
     max_results: 10
   ashby:
-    enabled: true
+    enabled: false
     label: Ashby
     company_slugs_file: backend/company_slugs.json
     max_companies: 8
@@ -112,22 +112,22 @@ sources:
 
 legacy_sources:
   linkedin:
-    enabled: true
+    enabled: false
     label: LinkedIn
     max_results: 8
     cache_ttl_seconds: 600
   indeed:
-    enabled: true
+    enabled: false
     label: Indeed
     max_results: 8
     cache_ttl_seconds: 600
   internshala:
-    enabled: true
+    enabled: false
     label: Internshala
     max_results: 8
     cache_ttl_seconds: 600
   glassdoor:
-    enabled: true
+    enabled: false
     label: Glassdoor
     max_results: 6
     cache_ttl_seconds: 600
@@ -137,7 +137,7 @@ legacy_sources:
     max_results: 6
     cache_ttl_seconds: 600
   ziprecruiter:
-    enabled: true
+    enabled: false
     label: ZipRecruiter
     max_results: 6
     cache_ttl_seconds: 600
