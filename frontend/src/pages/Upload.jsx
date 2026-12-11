@@ -68,12 +68,11 @@ export default function Upload() {
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           onMouseLeave={() => setDragging(false)}
-          style={{ pointerEvents: "none" }}
         >
           <div className="rounded-[28px] border border-dashed border-white/[0.15] bg-black/20 p-8 text-center">
             <h2 className="text-3xl font-bold text-white">Drag and drop your resume</h2>
 
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row" style={{ pointerEvents: "auto" }}>
+            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
