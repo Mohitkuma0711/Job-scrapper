@@ -345,6 +345,37 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
         self.assertEqual(doc.uploaded_at.tzinfo, timezone.utc)
         self.assertLessEqual(doc.uploaded_at, datetime.now(timezone.utc))
 
+    def test_background_tasks_are_tracked_logged_and_cancelled_on_shutdown(self):
+        import backend.routes.apply as apply_routes
+
+        async def run():
+            apply_routes._background_tasks.clear()
+
+            async def failing():
+                raise RuntimeError("boom")
+
+            with patch.object(apply_routes.logger, "error") as log_error:
+                task = apply_routes._track_background_task(failing())
+                await asyncio.gather(task, return_exceptions=True)
+                await asyncio.sleep(0)
+                self.assertNotIn(task, apply_routes._background_tasks)
+                log_error.assert_called_once()
+
+            started = asyncio.Event()
+
+            async def long_running():
+                started.set()
+                await asyncio.sleep(60)
+
+            pending_task = apply_routes._track_background_task(long_running())
+            await started.wait()
+            self.assertIn(pending_task, apply_routes._background_tasks)
+            await apply_routes.cancel_background_tasks()
+            self.assertTrue(pending_task.cancelled())
+            self.assertEqual(len(apply_routes._background_tasks), 0)
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 
 from backend.config import get_settings
 from backend.database import close_database_connection, connect_to_database
-from backend.routes.apply import router as apply_router
+from backend.routes.apply import cancel_background_tasks, router as apply_router
 from backend.routes.auth import router as auth_router
 from backend.routes.jobs import router as jobs_router
 from backend.routes.gmail import router as gmail_router
@@ -36,6 +36,7 @@ async def on_startup() -> None:
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
+    await cancel_background_tasks()
     await health_monitor.stop()
     await close_database_connection()
 

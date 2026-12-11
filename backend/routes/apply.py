@@ -29,6 +29,31 @@ from backend.storage import ResumeStorageError, upload_resume_file
 
 router = APIRouter(prefix="/api", tags=["apply"])
 logger = logging.getLogger(__name__)
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _on_background_task_done(task: asyncio.Task) -> None:
+    _background_tasks.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error("Background task failed: %s", exc, exc_info=(type(exc), exc, exc.__traceback__))
+
+
+def _track_background_task(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_on_background_task_done)
+    return task
+
+
+async def cancel_background_tasks() -> None:
+    pending = [task for task in list(_background_tasks) if not task.done()]
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 MAX_RESUME_SIZE = 10 * 1024 * 1024
 MAX_RESUME_TEXT_SIZE = 750 * 1024
 
@@ -203,7 +228,7 @@ async def upload_resume(
         {"$set": {"resume": resume_document, "updatedAt": datetime.now(timezone.utc)}},
     )
     current_user["resume"] = resume_document
-    asyncio.create_task(_refresh_saved_job_evaluations(str(current_user["_id"]), resume_document))
+    _track_background_task(_refresh_saved_job_evaluations(str(current_user["_id"]), resume_document))
 
     return {
         "message": "Resume uploaded and parsed successfully.",
