@@ -13,10 +13,15 @@ class InMemoryQuery:
         self.filter = filter_ or {}
         self.sort_key: Optional[str] = None
         self.sort_descending = True
+        self._offset: int = 0
 
     def sort(self, key: str, direction: int = -1) -> "InMemoryQuery":
         self.sort_key = key
         self.sort_descending = direction < 0
+        return self
+
+    def skip(self, offset: int) -> "InMemoryQuery":
+        self._offset = max(0, int(offset))
         return self
 
     async def to_list(self, length: Optional[int] = None) -> list[dict]:
@@ -29,7 +34,8 @@ class InMemoryQuery:
             key=lambda item: str(item.get(self.sort_key or "_id", "")),
             reverse=self.sort_descending,
         )
-        return rows if length is None else rows[: max(0, length)]
+        sliced = rows[self._offset :]
+        return sliced if length is None else sliced[: max(0, length)]
 
 
 class InMemoryCollection:

@@ -80,10 +80,15 @@ class AsyncQuery:
         self.filter = filter_ or {}
         self.sort_key: Optional[str] = None
         self.sort_descending = True
+        self._offset: int = 0
 
     def sort(self, key: str, direction: int = -1) -> "AsyncQuery":
         self.sort_key = key
         self.sort_descending = direction < 0
+        return self
+
+    def skip(self, offset: int) -> "AsyncQuery":
+        self._offset = max(0, int(offset))
         return self
 
     async def to_list(self, length: Optional[int] = None) -> list[dict]:
@@ -92,6 +97,7 @@ class AsyncQuery:
             sort_key=self.sort_key,
             sort_descending=self.sort_descending,
             limit=length,
+            offset=self._offset,
         )
         return [self.collection._row_to_document(row) for row in rows]
 
@@ -364,6 +370,7 @@ class SupabaseCollection:
         sort_key: Optional[str] = None,
         sort_descending: bool = True,
         limit: Optional[int] = None,
+        offset: int = 0,
     ) -> list[asyncpg.Record]:
         if pool is None:
             raise RuntimeError("Supabase database pool is not initialized.")
@@ -373,6 +380,11 @@ class SupabaseCollection:
             limit_clause = f"LIMIT ${len(params)}"
         else:
             limit_clause = ""
+        if offset > 0:
+            params.append(int(offset))
+            offset_clause = f"OFFSET ${len(params)}"
+        else:
+            offset_clause = ""
 
         if self.collection_name == "users":
             select_clause = "id, data, email"
@@ -382,7 +394,7 @@ class SupabaseCollection:
             select_clause = "id, data, applied_at, updated_at, user_id, job_link"
         query = (
             f"SELECT {select_clause} FROM {self.table_name} "
-            f"{where_clause} {self._order_by_clause(sort_key, sort_descending)} {limit_clause}"
+            f"{where_clause} {self._order_by_clause(sort_key, sort_descending)} {limit_clause} {offset_clause}"
         )
         async with pool.acquire() as connection:
             return await connection.fetch(query, *params)

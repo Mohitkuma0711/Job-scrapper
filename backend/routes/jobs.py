@@ -312,6 +312,24 @@ async def discover_jobs(
     }
 
 
+async def _fetch_all_owner_jobs(db, user_id: str, batch_size: int = 500) -> list[dict]:
+    """Fetch every owner-scoped job using offset/limit batches so older rows are never truncated."""
+    collected: list[dict] = []
+    offset = 0
+    while True:
+        query = db.jobs.find({"userId": user_id}).sort("createdAt", -1)
+        if hasattr(query, "skip"):
+            query = query.skip(offset)
+        batch = await query.to_list(length=batch_size)
+        if not batch:
+            break
+        collected.extend(batch)
+        if len(batch) < batch_size or not hasattr(query, "skip"):
+            break
+        offset += len(batch)
+    return collected
+
+
 @router.get("")
 async def list_jobs(
     page: int = Query(default=1, ge=1),
@@ -329,9 +347,7 @@ async def list_jobs(
 ) -> dict:
     db = get_database()
     await sync_usage_if_needed(current_user)
-    # Fetch a bounded owner-scoped set, then apply evaluation-aware sorting before paging.
-    # JSONB-backed match details do not have a fixed schema, so SQL cannot safely sort them.
-    jobs = await db.jobs.find({"userId": str(current_user["_id"])}).sort("createdAt", -1).to_list(length=500)
+    jobs = await _fetch_all_owner_jobs(db, str(current_user["_id"]))
     applications = await db.applications.find({"userId": str(current_user["_id"])}).to_list(length=200)
     preferences = current_user.get("preferences") or {}
     visible_jobs = filter_jobs_for_search(
@@ -498,7 +514,7 @@ async def recommended_jobs(
 ) -> dict:
     db = get_database()
     await sync_usage_if_needed(current_user)
-    jobs = await db.jobs.find({"userId": str(current_user["_id"])}).sort("createdAt", -1).to_list(length=500)
+    jobs = await _fetch_all_owner_jobs(db, str(current_user["_id"]))
     applications = await db.applications.find({"userId": str(current_user["_id"])}).to_list(length=200)
     preferences = current_user.get("preferences") or {}
     visible_jobs = filter_jobs_for_search(
@@ -522,6 +538,7 @@ async def recommended_jobs(
         source_counts[source] = source_counts.get(source, 0) + 1
     return {
         "jobs": [_serialize_job(document) for document in recommended],
+        "total": len(visible_jobs),
         "sourceCounts": source_counts,
         "stats": _dashboard_stats(visible_jobs, applications, current_user),
         "user": build_public_user(current_user).model_dump(by_alias=True),

@@ -247,6 +247,50 @@ class StoredJobRouteTests(unittest.TestCase):
         self.assertEqual(result["providers"][0]["name"], "jobiba")
 
 
+    def test_list_and_recommended_do_not_truncate_at_500_jobs(self):
+        for index in range(505):
+            self._insert(
+                title="Python Engineer",
+                link=f"https://example.com/jobs/{index}",
+                createdAt=f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+                posted=f"2026-12-01T{index // 60:02d}:{index % 60:02d}:00+00:00",
+                matchScore=99 if index == 0 else 60,
+            )
+
+        with (
+            patch.object(jobs_routes, "get_database", return_value=self.database),
+            patch.object(security, "get_database", return_value=self.database),
+        ):
+            listed = asyncio.run(
+                jobs_routes.list_jobs(
+                    page=1,
+                    limit=20,
+                    min_score=55,
+                    category=None,
+                    job_type=None,
+                    location=None,
+                    experience=None,
+                    work_mode=None,
+                    company=None,
+                    posted_after=None,
+                    sort="relevance",
+                    current_user=_user(),
+                )
+            )
+            recommended = asyncio.run(
+                jobs_routes.recommended_jobs(
+                    min_score=70,
+                    limit=10,
+                    current_user=_user(),
+                )
+            )
+
+        self.assertEqual(listed["pagination"]["total"], 505)
+        self.assertEqual(listed["jobs"][0]["matchScore"], 99)
+        self.assertEqual(recommended["total"], 1)
+        self.assertEqual(recommended["jobs"][0]["matchScore"], 99)
+
+
 class JobDetailRoutingTests(unittest.TestCase):
     def test_detail_route_accepts_url_shaped_job_ids(self):
         from fastapi import FastAPI
