@@ -39,3 +39,45 @@ api.interceptors.request.use(async (config) => {
 
   return config;
 });
+
+let refreshPromise = null;
+
+async function refreshAccessToken() {
+  if (!supabase) {
+    return null;
+  }
+  if (!refreshPromise) {
+    refreshPromise = supabase.auth
+      .refreshSession()
+      .then(({ data, error }) => (error ? null : data?.session?.access_token || null))
+      .catch(() => null)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error?.config;
+    if (error?.response?.status !== 401 || !originalRequest || originalRequest._retry) {
+      return Promise.reject(error);
+    }
+
+    originalRequest._retry = true;
+    const accessToken = await refreshAccessToken();
+    if (accessToken) {
+      originalRequest.headers = originalRequest.headers || {};
+      originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+      return api(originalRequest);
+    }
+
+    await supabase?.auth.signOut().catch(() => {});
+    if (typeof window !== "undefined" && window.location.pathname !== "/") {
+      window.location.replace("/");
+    }
+    return Promise.reject(error);
+  },
+);
