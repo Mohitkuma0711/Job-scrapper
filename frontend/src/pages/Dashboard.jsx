@@ -63,6 +63,7 @@ export default function Dashboard() {
   };
 
   const loadDashboard = async (showSpinner = true) => {
+    setError("");
     if (showSpinner) {
       setLoading(true);
     }
