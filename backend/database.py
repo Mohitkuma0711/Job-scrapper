@@ -165,11 +165,74 @@ class SupabaseCollection:
         rows = await self._select_rows(filter_=filter_, limit=1)
         return self._row_to_document(rows[0]) if rows else None
 
+    def _build_update_set_clause(self, updates: dict, params: list[Any]) -> str:
+        serialized = _serialize_value(updates)
+        params.append(json.dumps(serialized, ensure_ascii=False))
+        assignments = [f"data = data || ${len(params)}::jsonb"]
+
+        if self.collection_name == "users":
+            if "email" in serialized:
+                params.append(str(serialized.get("email", "")).strip().lower())
+                assignments.append(f"email = ${len(params)}")
+        elif self.collection_name == "jobs":
+            if "userId" in serialized:
+                params.append(str(serialized.get("userId", "")))
+                assignments.append(f"user_id = ${len(params)}")
+            if "link" in serialized:
+                params.append(str(serialized.get("link", "")))
+                assignments.append(f"link = ${len(params)}")
+            if "createdAt" in serialized:
+                params.append(_coerce_datetime(serialized.get("createdAt")) or datetime.now(timezone.utc))
+                assignments.append(f"created_at = ${len(params)}")
+            params.append(_coerce_datetime(serialized.get("updatedAt")) or datetime.now(timezone.utc))
+            assignments.append(f"updated_at = ${len(params)}")
+        else:
+            if "userId" in serialized:
+                params.append(str(serialized.get("userId", "")))
+                assignments.append(f"user_id = ${len(params)}")
+            if "jobLink" in serialized:
+                params.append(str(serialized.get("jobLink", "")))
+                assignments.append(f"job_link = ${len(params)}")
+            if "appliedAt" in serialized:
+                params.append(_coerce_datetime(serialized.get("appliedAt")) or datetime.now(timezone.utc))
+                assignments.append(f"applied_at = ${len(params)}")
+            params.append(_coerce_datetime(serialized.get("updatedAt")) or datetime.now(timezone.utc))
+            assignments.append(f"updated_at = ${len(params)}")
+
+        return ", ".join(assignments)
+
+    async def _atomic_update_one(
+        self,
+        filter_: dict,
+        updates: dict,
+        *,
+        returning: bool = False,
+    ) -> Optional[asyncpg.Record]:
+        if pool is None:
+            raise RuntimeError("Supabase database pool is not initialized.")
+        where_clause, params = self._where_clause(filter_)
+        set_clause = self._build_update_set_clause(updates, params)
+        target_clause = (
+            f"WHERE id IN (SELECT id FROM {self.table_name} {where_clause} ORDER BY id DESC LIMIT 1)"
+            if where_clause
+            else f"WHERE id IN (SELECT id FROM {self.table_name} ORDER BY id DESC LIMIT 1)"
+        )
+        suffix = " RETURNING *" if returning else ""
+        query = f"UPDATE {self.table_name} SET {set_clause} {target_clause}{suffix}"
+        try:
+            async with pool.acquire() as connection:
+                if returning:
+                    return await connection.fetchrow(query, *params)
+                await connection.execute(query, *params)
+                return None
+        except asyncpg.UniqueViolationError as exc:
+            raise DuplicateRecordError("A record with the same unique key already exists.") from exc
+
     async def update_one(self, filter_: dict, update: dict) -> None:
-        document = await self.find_one(filter_)
-        if document is None:
+        updates = update.get("$set", {})
+        if not updates:
             return
-        await self._save_document({**document, **_serialize_value(update.get("$set", {}))})
+        await self._atomic_update_one(filter_, updates, returning=False)
 
     async def update_one_if(self, filter_: dict, expected_data: dict, updates: dict) -> bool:
         if self.collection_name not in {"applications", "users"}:
@@ -184,13 +247,7 @@ class SupabaseCollection:
         for key, value in expected_data.items():
             params.extend((key, json.dumps(_serialize_value(value), ensure_ascii=False)))
             conditions.append(f"data @> jsonb_build_object(${len(params) - 1}::text, ${len(params)}::jsonb)")
-        params.append(_json_payload(updates))
-        update_param = len(params)
-        if self.collection_name == "applications":
-            params.append(_coerce_datetime(updates.get("updatedAt")) or datetime.now(timezone.utc))
-            set_clause = f"data = data || ${update_param}::jsonb, updated_at = ${len(params)}"
-        else:
-            set_clause = f"data = data || ${update_param}::jsonb"
+        set_clause = self._build_update_set_clause(updates, params)
 
         query = (
             f"UPDATE {self.table_name} SET {set_clause} "
@@ -207,30 +264,27 @@ class SupabaseCollection:
         upsert: bool = False,
         return_document: Any = None,
     ) -> Optional[dict]:
-        document = await self.find_one(filter_)
-        if document is not None:
-            updated = {**document, **_serialize_value(update.get("$set", {}))}
-            await self._save_document(updated)
-            return updated
+        updates = update.get("$set", {})
+        row = await self._atomic_update_one(filter_, updates, returning=True)
+        if row is not None:
+            return self._row_to_document(row)
         if not upsert:
             return None
 
         document = {
             **{key: value for key, value in filter_.items() if key != "_id"},
             **_serialize_value(update.get("$setOnInsert", {})),
-            **_serialize_value(update.get("$set", {})),
+            **_serialize_value(updates),
         }
         document_id = str(filter_.get("_id") or uuid.uuid4())
         document["_id"] = document_id
         try:
             await self.insert_one(document)
         except DuplicateRecordError:
-            existing = await self.find_one(filter_)
-            if existing is None:
+            row = await self._atomic_update_one(filter_, updates, returning=True)
+            if row is None:
                 raise
-            updated = {**existing, **_serialize_value(update.get("$set", {}))}
-            await self._save_document(updated)
-            return updated
+            return self._row_to_document(row)
         return await self.find_one({"_id": document_id})
 
     async def _save_document(self, document: dict) -> None:

@@ -110,6 +110,60 @@ class SupabaseDatabaseTests(unittest.TestCase):
         self.assertEqual(params[2], "status")
         self.assertEqual(json.loads(params[3]), "READY")
 
+    def test_update_one_uses_atomic_jsonb_merge(self):
+        asyncio.run(
+            SupabaseCollection("users").update_one(
+                {"_id": "user-1"},
+                {"$set": {"name": "Updated Name"}},
+            )
+        )
+
+        self.assertEqual(len(self.connection.executed), 1)
+        query, params = self.connection.executed[0]
+        self.assertIn("UPDATE jobsdeck_users SET data = data || $2::jsonb", query)
+        self.assertEqual(params[0], "user-1")
+        self.assertEqual(json.loads(params[1]), {"name": "Updated Name"})
+
+    def test_concurrent_updates_to_different_fields_both_persist(self):
+        stored_row = {
+            "id": "user-1",
+            "email": "person@example.com",
+            "data": {"_id": "user-1", "email": "person@example.com", "name": "Original"},
+        }
+
+        class MergingConnection(FakeConnection):
+            async def execute(self, query, *params):
+                await asyncio.sleep(0)
+                self.executed.append((query, params))
+                if query.startswith("UPDATE ") and "data = data ||" in query:
+                    patch_data = json.loads(params[1])
+                    stored_row["data"] = {**stored_row["data"], **patch_data}
+
+            async def fetchrow(self, query, *params):
+                await asyncio.sleep(0)
+                self.executed.append((query, params))
+                if query.startswith("UPDATE ") and "data = data ||" in query:
+                    patch_data = json.loads(params[1])
+                    stored_row["data"] = {**stored_row["data"], **patch_data}
+                    return dict(stored_row)
+                return None
+
+        merging = MergingConnection()
+        database_module.pool = FakePool(merging)
+
+        async def run_concurrent():
+            collection = SupabaseCollection("users")
+            await asyncio.gather(
+                collection.update_one({"_id": "user-1"}, {"$set": {"fieldA": "alpha"}}),
+                collection.find_one_and_update({"_id": "user-1"}, {"$set": {"fieldB": "beta"}}),
+            )
+
+        asyncio.run(run_concurrent())
+        self.assertEqual(stored_row["data"]["fieldA"], "alpha")
+        self.assertEqual(stored_row["data"]["fieldB"], "beta")
+        self.assertEqual(stored_row["data"]["name"], "Original")
+        self.assertTrue(all(q.startswith("UPDATE ") for q, _ in merging.executed))
+
     def test_database_requires_supabase_connection_without_local_fallback(self):
         with patch(
             "backend.database.get_settings",
