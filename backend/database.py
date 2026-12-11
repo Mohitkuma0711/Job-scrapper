@@ -34,6 +34,11 @@ _COLUMNS = {
 _SORTABLE_JSON_FIELDS = {"status", "name", "company", "title"}
 
 
+def _schema_statements(schema: str) -> list[str]:
+    """Split this project's simple DDL file into independently committed statements."""
+    return [statement.strip() for statement in schema.split(";") if statement.strip()]
+
+
 class DuplicateRecordError(RuntimeError):
     pass
 
@@ -382,7 +387,12 @@ async def connect_to_database() -> SupabaseDatabase:
     try:
         schema = schema_path.read_text(encoding="utf-8")
         async with database_pool.acquire() as connection:
-            await connection.execute(schema)
+            # The shared Supabase pooler has a short default statement timeout.
+            # Run each idempotent DDL statement independently so a completed table
+            # creation is not rolled back because a later index operation is slow.
+            await connection.execute("SET statement_timeout = '60s'")
+            for statement in _schema_statements(schema):
+                await connection.execute(statement)
     except (OSError, asyncpg.PostgresError, ValueError) as exc:
         await database_pool.close()
         raise RuntimeError(
