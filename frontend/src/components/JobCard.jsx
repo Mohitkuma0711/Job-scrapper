@@ -17,7 +17,7 @@ function scoreStyles(score) {
       badge: "bg-emerald-400/12 text-emerald-300 border-emerald-400/20",
     };
   }
-  if (score >= 50) {
+  if (score >= 60) {
     return {
       badge: "bg-amber-400/12 text-amber-200 border-amber-400/20",
     };

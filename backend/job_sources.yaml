@@ -45,10 +45,11 @@ sources:
     max_pages: 1
     max_results: 10
   himalayas:
-    enabled: true
+    enabled: false
     label: Himalayas
     max_pages: 2
     max_results: 10
+    reason: Served by the async aggregator provider below.
   arbeitnow:
     enabled: false
     label: Arbeitnow
@@ -109,6 +110,34 @@ sources:
     enabled: false
     label: National Career Service
     reason: No verified public API or feed is configured; do not scrape the portal.
+
+aggregator_providers:
+  himalayas:
+    enabled: true
+    label: Himalayas
+    max_results: 8
+    max_pages: 2
+    cache_ttl_seconds: 600
+  jobiba:
+    enabled: true
+    label: Jobiba
+    max_results: 8
+    rss_tokens: 2
+    detail_limit: 6
+    feed_fallback: true
+    cache_ttl_seconds: 600
+  yubhub:
+    enabled: true
+    label: YubHub
+    max_results: 8
+    detail_limit: 8
+    cache_ttl_seconds: 600
+  employalert:
+    enabled: true
+    label: EmployAlert
+    max_results: 8
+    detail_limit: 8
+    cache_ttl_seconds: 600
 
 legacy_sources:
   linkedin:

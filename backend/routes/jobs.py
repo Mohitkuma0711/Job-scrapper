@@ -9,11 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.database import get_database
 from backend.models.user import JobPreferences
+from backend.providers.aggregator import ProviderAggregator
 from backend.services.ai_tailor import generate_ui_copy, tailor_resume_for_job
-from backend.services.resume_matching import (
-    category_for_score,
-    evaluate_or_reuse,
-)
+from backend.services.gemini_matcher import category_for_score, evaluate_or_reuse
 from backend.services.scraper import (
     is_ziprecruiter_supported,
     scrape_glassdoor_public,
@@ -65,6 +63,15 @@ def _iso(value) -> Optional[str]:
     return str(value)
 
 
+def _posted_label(value) -> Optional[str]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return text[:10]
+    return text
+
+
 def _serialize_job(document: dict) -> dict:
     application_status = document.get("applicationStatus")
     if application_status == "Applied":
@@ -80,11 +87,15 @@ def _serialize_job(document: dict) -> dict:
         "company": document.get("company"),
         "location": document.get("location"),
         "link": document.get("link"),
+        "applicationUrl": document.get("applicationUrl") or document.get("link"),
         "description": document.get("description"),
-        "posted": document.get("posted"),
+        "posted": _posted_label(document.get("posted")),
         "salary": document.get("salary"),
+        "remoteMode": document.get("remoteMode", ""),
+        "experience": document.get("experience", ""),
+        "skills": document.get("skills") or [],
         "matchScore": document.get("matchScore", 0),
-        "matchCategory": document.get("matchCategory") or category_for_score(int(document.get("matchScore", 0))),
+        "matchCategory": category_for_score(int(document.get("matchScore", 0))),
         "matchAnalysis": document.get("matchEvaluation") or {},
         "tailoredBullets": document.get("tailoredBullets", []),
         "coverLetter": document.get("coverLetter", ""),
@@ -163,13 +174,21 @@ async def discover_jobs(
         and (name != "ziprecruiter" or is_ziprecruiter_supported(preferences))
     ]
     legacy_limit = max(2, max_results // max(len(legacy_scrapers), 1))
+    search_query = preferences.get("jobRole", "")
+    search_location = preferences.get("location", "")
+    search_filters = {
+        "jobType": preferences.get("jobType", ""),
+        "experienceLevel": preferences.get("experienceLevel", ""),
+    }
     public_sources_task = source_manager.fetch_all(
-        query=preferences.get("jobRole", ""),
-        location=preferences.get("location", ""),
-        filters={
-            "jobType": preferences.get("jobType", ""),
-            "experienceLevel": preferences.get("experienceLevel", ""),
-        },
+        query=search_query,
+        location=search_location,
+        filters=search_filters,
+    )
+    provider_sources_task = ProviderAggregator().fetch_all(
+        query=search_query,
+        location=search_location,
+        filters=search_filters,
     )
     legacy_sources_task = asyncio.gather(
         *[
@@ -185,17 +204,22 @@ async def discover_jobs(
             for name, scraper in legacy_scrapers
         ],
     )
-    (public_jobs, source_errors, source_counts), legacy_results = await asyncio.gather(
-        public_sources_task,
-        legacy_sources_task,
+    (public_jobs, source_errors, source_counts), (provider_jobs, provider_errors, provider_counts), legacy_results = (
+        await asyncio.gather(
+            public_sources_task,
+            provider_sources_task,
+            legacy_sources_task,
+        )
     )
+    source_errors = [*source_errors, *provider_errors]
+    source_counts.update(provider_counts)
     legacy_jobs = []
     for jobs, source_error, source_count in legacy_results:
         legacy_jobs.extend(jobs)
         source_counts.update(source_count)
         if source_error:
             source_errors.append(source_error)
-    scraped_jobs = dedupe_jobs([*public_jobs, *legacy_jobs])
+    scraped_jobs = dedupe_jobs([*public_jobs, *provider_jobs, *legacy_jobs])
     relevant_jobs = filter_jobs_for_search(
         scraped_jobs,
         preferences.get("jobRole", ""),
@@ -254,6 +278,9 @@ async def discover_jobs(
                     "description": job["description"],
                     "posted": job.get("posted", ""),
                     "salary": job.get("salary", ""),
+                    "remoteMode": job.get("remoteMode", ""),
+                    "experience": job.get("experience", ""),
+                    "skills": job.get("skills") or [],
                     "matchScore": job["matchScore"],
                     "matchCategory": job["matchCategory"],
                     "matchEvaluation": job["matchEvaluation"],
@@ -294,6 +321,9 @@ async def list_jobs(
     job_type: Optional[str] = Query(default=None, alias="jobType"),
     location: Optional[str] = Query(default=None),
     experience: Optional[str] = Query(default=None),
+    work_mode: Optional[str] = Query(default=None, alias="workMode"),
+    company: Optional[str] = Query(default=None),
+    posted_after: Optional[str] = Query(default=None, alias="postedAfter"),
     sort: str = Query(default="relevance"),
     current_user: dict = Depends(get_current_user),
 ) -> dict:
@@ -309,10 +339,11 @@ async def list_jobs(
         preferences.get("jobRole", ""),
         preferences.get("location", ""),
     )
+
     def _matches(job: dict) -> bool:
         if int(job.get("matchScore", 0)) < min_score:
             return False
-        if category and (job.get("matchCategory") or category_for_score(int(job.get("matchScore", 0)))).lower() != category.lower():
+        if category and category_for_score(int(job.get("matchScore", 0))).lower() != category.lower():
             return False
         if job_type and job_type.lower() not in str(job.get("jobType", "")).lower():
             return False
@@ -320,7 +351,14 @@ async def list_jobs(
             return False
         if experience and experience.lower() not in str(job.get("description", "")).lower():
             return False
+        if work_mode and not _matches_work_mode(job, work_mode):
+            return False
+        if company and company.casefold() not in str(job.get("company", "")).casefold():
+            return False
+        if posted_after and not _posted_on_or_after(job, posted_after):
+            return False
         return True
+
     visible_jobs = [job for job in visible_jobs if _matches(job)]
     eligibility_rank = {"eligible": 2, "needs review": 1, "not eligible": 0}
     if sort == "recent":
@@ -348,6 +386,154 @@ async def list_jobs(
     }
 
 
+def _normalize_work_mode(value) -> str:
+    text = str(value or "").casefold().replace("-", " ").replace("_", " ").strip()
+    if text in {"on site", "office", "in office"}:
+        return "onsite"
+    if text in {"fully remote", "work from home", "wfh"}:
+        return "remote"
+    return text
+
+
+def _matches_work_mode(job: dict, work_mode: str) -> bool:
+    wanted = _normalize_work_mode(work_mode)
+    if not wanted:
+        return True
+    current = _normalize_work_mode(job.get("remoteMode"))
+    if not current:
+        return wanted == "remote" and "remote" in str(job.get("location", "")).casefold()
+    return current == wanted
+
+
+def _posted_on_or_after(job: dict, posted_after: str) -> bool:
+    cutoff = str(posted_after or "").strip()[:10]
+    if not cutoff:
+        return True
+    value = str(job.get("posted") or job.get("createdAt") or "").strip()
+    if not value:
+        return False
+    return value[:10] >= cutoff
+
+
+def _serialize_live_job(job: dict) -> dict:
+    return {
+        "id": str(job.get("jobId") or job.get("link") or ""),
+        "source": job.get("source"),
+        "title": job.get("title"),
+        "company": job.get("company"),
+        "location": job.get("location"),
+        "link": job.get("link"),
+        "applicationUrl": job.get("applicationUrl") or job.get("link"),
+        "description": job.get("description"),
+        "posted": _posted_label(job.get("posted")),
+        "salary": job.get("salary"),
+        "jobType": job.get("jobType"),
+        "remoteMode": job.get("remoteMode", ""),
+        "experience": job.get("experience", ""),
+        "skills": job.get("skills") or [],
+    }
+
+
+def _eligibility_rank(job: dict) -> int:
+    status = str((job.get("matchEvaluation") or {}).get("eligibility_status", "needs review")).casefold()
+    return {"eligible": 2, "needs review": 1, "not eligible": 0}.get(status, 1)
+
+
+@router.get("/search")
+async def search_jobs(
+    query: Optional[str] = Query(default=None),
+    location: Optional[str] = Query(default=None),
+    job_type: Optional[str] = Query(default=None, alias="jobType"),
+    experience_level: Optional[str] = Query(default=None, alias="experienceLevel"),
+    work_mode: Optional[str] = Query(default=None, alias="workMode"),
+    company: Optional[str] = Query(default=None),
+    posted_after: Optional[str] = Query(default=None, alias="postedAfter"),
+    max_results: int = Query(default=20, alias="maxResults", ge=1, le=50),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    await sync_usage_if_needed(current_user)
+    preferences = current_user.get("preferences") or {}
+    search_query = str(query or preferences.get("jobRole") or "").strip()
+    search_location = str(location or preferences.get("location") or "").strip()
+    filters = {
+        "jobType": str(job_type or preferences.get("jobType") or ""),
+        "experienceLevel": str(experience_level or preferences.get("experienceLevel") or ""),
+        "max_results": max_results,
+    }
+    jobs, warnings, source_counts = await ProviderAggregator().fetch_all(
+        query=search_query,
+        location=search_location,
+        filters=filters,
+    )
+    jobs = filter_jobs_for_search(jobs, search_query, search_location)
+    jobs = [
+        job
+        for job in jobs
+        if _matches_work_mode(job, work_mode or "")
+        and (not company or company.casefold() in str(job.get("company", "")).casefold())
+        and _posted_on_or_after(job, posted_after or "")
+    ]
+    return {
+        "jobs": [_serialize_live_job(job) for job in jobs[:max_results]],
+        "sourceCounts": source_counts,
+        "warnings": warnings,
+        "searchLinks": external_search_links(
+            load_source_config(),
+            search_query,
+            search_location,
+        ),
+        "query": search_query,
+        "location": search_location,
+        "message": None
+        if jobs
+        else f"No listings matched {search_query or 'your role'} in {search_location or 'your location'} right now.",
+    }
+
+
+@router.get("/recommended")
+async def recommended_jobs(
+    min_score: int = Query(default=70, alias="minScore", ge=0, le=100),
+    limit: int = Query(default=10, ge=1, le=50),
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    db = get_database()
+    await sync_usage_if_needed(current_user)
+    jobs = await db.jobs.find({"userId": str(current_user["_id"])}).sort("createdAt", -1).to_list(length=500)
+    applications = await db.applications.find({"userId": str(current_user["_id"])}).to_list(length=200)
+    preferences = current_user.get("preferences") or {}
+    visible_jobs = filter_jobs_for_search(
+        jobs,
+        preferences.get("jobRole", ""),
+        preferences.get("location", ""),
+    )
+    visible_jobs = [job for job in visible_jobs if int(job.get("matchScore", 0)) >= min_score]
+    visible_jobs.sort(
+        key=lambda job: (
+            int(job.get("matchScore", 0)),
+            _eligibility_rank(job),
+            str(job.get("posted") or job.get("createdAt") or ""),
+        ),
+        reverse=True,
+    )
+    recommended = visible_jobs[:limit]
+    source_counts: dict[str, int] = {}
+    for job in recommended:
+        source = str(job.get("source") or "Unknown")
+        source_counts[source] = source_counts.get(source, 0) + 1
+    return {
+        "jobs": [_serialize_job(document) for document in recommended],
+        "sourceCounts": source_counts,
+        "stats": _dashboard_stats(visible_jobs, applications, current_user),
+        "user": build_public_user(current_user).model_dump(by_alias=True),
+    }
+
+
+@router.get("/providers/status")
+async def providers_status(current_user: dict = Depends(get_current_user)) -> dict:
+    await sync_usage_if_needed(current_user)
+    return {"providers": ProviderAggregator().status()}
+
+
 @router.post("/ui-copy")
 async def ui_copy(
     payload: UiCopyRequest,
@@ -360,3 +546,16 @@ async def ui_copy(
         metrics=payload.metrics,
     )
     return {"copy": copy}
+
+
+@router.get("/{job_id:path}")
+async def get_job(job_id: str, current_user: dict = Depends(get_current_user)) -> dict:
+    db = get_database()
+    await sync_usage_if_needed(current_user)
+    document = await db.jobs.find_one({"_id": job_id, "userId": str(current_user["_id"])})
+    if not document:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    return {
+        "job": _serialize_job(document),
+        "user": build_public_user(current_user).model_dump(by_alias=True),
+    }

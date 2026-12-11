@@ -68,7 +68,7 @@ export default function Dashboard() {
     }
 
     try {
-      const minScore = jobFilter === "all" || ["remote", "internship", "full-time", "part-time"].includes(jobFilter) ? 0 : jobFilter === "excellent" ? 85 : jobFilter === "strong" ? 70 : 55;
+      const minScore = jobFilter === "all" || ["remote", "internship", "full-time", "part-time"].includes(jobFilter) ? 0 : jobFilter === "excellent" ? 90 : jobFilter === "strong" ? 80 : jobFilter === "good" ? 70 : 55;
       const params = { minScore, sort };
       if (jobFilter === "moderate") params.category = "Moderate Match";
       if (jobFilter === "remote") params.location = "remote";
@@ -321,7 +321,7 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div><h2 className="text-3xl font-bold text-white">Matched jobs</h2><p className="mt-1 text-sm text-white/50">Recommended listings score 55% or higher.</p></div>
             <div className="flex flex-wrap gap-2">
-              <select aria-label="Match filter" className="input-shell min-w-[150px] py-2" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)}><option value="recommended">Recommended</option><option value="excellent">Excellent matches</option><option value="strong">Strong matches</option><option value="moderate">Moderate matches</option><option value="remote">Remote jobs</option><option value="internship">Internship</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="all">All matches</option></select>
+              <select aria-label="Match filter" className="input-shell min-w-[150px] py-2" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)}><option value="recommended">Recommended</option><option value="excellent">Excellent matches</option><option value="strong">Strong matches</option><option value="good">Good matches</option><option value="moderate">Moderate matches</option><option value="remote">Remote jobs</option><option value="internship">Internship</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="all">All matches</option></select>
               <select aria-label="Sort jobs" className="input-shell min-w-[150px] py-2" value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Most relevant</option><option value="recent">Recently posted</option></select>
             </div>
           </div>

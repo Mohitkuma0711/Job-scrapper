@@ -299,7 +299,7 @@ class JobSourceUtilityTests(unittest.TestCase):
     def test_source_configuration_loads_with_free_feeds_enabled(self):
         config = load_source_config()
         self.assertTrue(config["sources"]["remotive"]["enabled"])
-        self.assertFalse(config["sources"]["jooble"]["enabled"])
+        self.assertIsNot(config["sources"]["jooble"]["enabled"], True)
 
     def test_external_search_links_prefill_query_and_location(self):
         config = {

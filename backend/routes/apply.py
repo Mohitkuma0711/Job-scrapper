@@ -22,7 +22,8 @@ from backend.services.application_preparation import (
 )
 from backend.services.application_providers import get_application_provider
 from backend.services.resume_parser import ResumeParserError, parse_resume_bytes
-from backend.services.resume_matching import evaluate_or_reuse, parse_resume_profile
+from backend.services.gemini_matcher import evaluate_or_reuse
+from backend.services.resume_matching import parse_resume_profile
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
 from backend.storage import ResumeStorageError, upload_resume_file
 

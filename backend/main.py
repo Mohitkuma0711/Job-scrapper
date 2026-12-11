@@ -9,6 +9,7 @@ from backend.routes.auth import router as auth_router
 from backend.routes.jobs import router as jobs_router
 from backend.routes.gmail import router as gmail_router
 from backend.routes.notifications import router as notifications_router
+from backend.routes.resume import router as resume_router
 from backend.services.rate_limit import InMemoryRateLimitMiddleware
 from backend.services.health_monitor import HealthMonitor
 
@@ -65,3 +66,4 @@ app.include_router(jobs_router)
 app.include_router(apply_router)
 app.include_router(gmail_router)
 app.include_router(notifications_router)
+app.include_router(resume_router)
