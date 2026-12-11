@@ -30,6 +30,7 @@ function scoreStyles(score) {
 export default function JobCard({ job, onApply }) {
   const [buttonState, setButtonState] = useState("idle");
   const [feedback, setFeedback] = useState("");
+  const [showAnalysis, setShowAnalysis] = useState(false);
 
   const styles = scoreStyles(job.matchScore || 0);
 
@@ -73,12 +74,14 @@ export default function JobCard({ job, onApply }) {
               <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${styles.badge}`}>
                 {job.matchScore || 0}% match
               </span>
+              <span className="pill-chip">{job.matchCategory || "Match analysis"}</span>
               {job.applicationStatus ? <StatusBadge status={job.applicationStatus} /> : null}
             </div>
             <h3 className="text-xl font-bold text-white">{job.title}</h3>
             <p className="mt-1 text-sm text-white/[0.55]">
               {job.company} • {job.location}
             </p>
+            <p className="mt-1 text-xs text-white/[0.45]">{job.jobType || "Employment type unavailable"}{job.salary ? ` • ${job.salary}` : ""}{job.posted ? ` • ${job.posted}` : ""}</p>
           </div>
         </div>
 
@@ -107,6 +110,22 @@ export default function JobCard({ job, onApply }) {
               {bullet}
             </div>
           ))}
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap gap-2 text-xs">
+        {(job.matchAnalysis?.skills_match?.matched || []).slice(0, 5).map((skill) => <span key={`matched-${skill}`} className="rounded-full bg-emerald-400/10 px-2 py-1 text-emerald-200">{skill}</span>)}
+        {(job.matchAnalysis?.skills_match?.missing || []).slice(0, 4).map((skill) => <span key={`missing-${skill}`} className="rounded-full bg-rose-400/10 px-2 py-1 text-rose-200">Missing: {skill}</span>)}
+        {job.matchAnalysis?.eligibility_status ? <span className="rounded-full bg-white/[0.06] px-2 py-1 text-white/70">{job.matchAnalysis.eligibility_status}</span> : null}
+      </div>
+
+      <button type="button" onClick={() => setShowAnalysis((value) => !value)} className="mt-4 text-sm font-semibold text-cyan-200 underline underline-offset-4">
+        {showAnalysis ? "Hide match analysis" : "View match analysis"}
+      </button>
+      {showAnalysis ? (
+        <div className="mt-3 rounded-2xl border border-white/[0.08] bg-black/15 p-4 text-sm text-white/[0.7]">
+          <p>{job.matchAnalysis?.reasoning || "A detailed analysis is not available for this older listing."}</p>
+          {(job.matchAnalysis?.concerns || []).length ? <p className="mt-2 text-amber-100">Concerns: {job.matchAnalysis.concerns.join(" • ")}</p> : null}
         </div>
       ) : null}
 

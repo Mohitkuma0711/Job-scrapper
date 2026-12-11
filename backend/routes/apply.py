@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -21,10 +22,12 @@ from backend.services.application_preparation import (
 )
 from backend.services.application_providers import get_application_provider
 from backend.services.resume_parser import ResumeParserError, parse_resume_bytes
+from backend.services.resume_matching import evaluate_or_reuse, parse_resume_profile
 from backend.services.security import build_public_user, get_current_user, sync_usage_if_needed
 from backend.storage import ResumeStorageError, upload_resume_file
 
 router = APIRouter(prefix="/api", tags=["apply"])
+logger = logging.getLogger(__name__)
 MAX_RESUME_SIZE = 10 * 1024 * 1024
 MAX_RESUME_TEXT_SIZE = 750 * 1024
 
@@ -33,6 +36,31 @@ class AutoApplyRequest(BaseModel):
     job_id: str = Field(alias="jobId", min_length=1, max_length=128)
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+
+async def _refresh_saved_job_evaluations(user_id: str, resume: dict) -> None:
+    """Refresh in the background after a new resume version is stored."""
+    try:
+        db = get_database()
+        jobs = await db.jobs.find({"userId": user_id}).to_list(length=200)
+        semaphore = asyncio.Semaphore(3)
+
+        async def refresh(job: dict) -> None:
+            async with semaphore:
+                evaluation = await evaluate_or_reuse(job, resume)
+                await db.jobs.update_one(
+                    {"_id": job["_id"], "userId": user_id},
+                    {"$set": {
+                        "matchScore": evaluation["match_score"],
+                        "matchCategory": evaluation["match_category"],
+                        "matchEvaluation": evaluation,
+                        "updatedAt": datetime.utcnow(),
+                    }},
+                )
+
+        await asyncio.gather(*(refresh(job) for job in jobs))
+    except Exception:
+        logger.exception("Background job-match refresh failed.")
 
 
 def _iso(value) -> Optional[str]:
@@ -119,19 +147,22 @@ async def upload_resume(
     current_user: dict = Depends(get_current_user),
 ) -> dict:
     filename = Path(file.filename or "").name
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only PDF resumes are supported.")
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".pdf", ".docx"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload a PDF or DOCX resume.")
 
     file_bytes = await file.read(MAX_RESUME_SIZE + 1)
     if len(file_bytes) > MAX_RESUME_SIZE:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Resume files must be 10 MB or smaller.")
     if not file_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
-    if not file_bytes.startswith(b"%PDF-"):
+    if suffix == ".pdf" and not file_bytes.startswith(b"%PDF-"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The uploaded file is not a valid PDF.")
+    if suffix == ".docx" and not file_bytes.startswith(b"PK"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The uploaded file is not a valid DOCX document.")
 
     try:
-        parsed = await asyncio.to_thread(parse_resume_bytes, file_bytes)
+        parsed = await asyncio.to_thread(parse_resume_bytes, file_bytes, suffix.removeprefix("."))
     except ResumeParserError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if len(parsed["text"].encode("utf-8")) > MAX_RESUME_TEXT_SIZE:
@@ -162,6 +193,7 @@ async def upload_resume(
         "uploadedAt": datetime.utcnow(),
         "storagePath": storage_path,
         "originalFileSha256": hashlib.sha256(file_bytes).hexdigest(),
+        "profile": await parse_resume_profile(parsed["text"]),
     }
 
     db = get_database()
@@ -170,6 +202,7 @@ async def upload_resume(
         {"$set": {"resume": resume_document, "updatedAt": datetime.utcnow()}},
     )
     current_user["resume"] = resume_document
+    asyncio.create_task(_refresh_saved_job_evaluations(str(current_user["_id"]), resume_document))
 
     return {
         "message": "Resume uploaded and parsed successfully.",
@@ -179,6 +212,7 @@ async def upload_resume(
             "uploadedAt": _iso(resume_document["uploadedAt"]),
             "preview": parsed["preview"],
             "sections": parsed["sections"],
+            "profile": resume_document["profile"],
         },
         "user": build_public_user(current_user).model_dump(by_alias=True),
     }

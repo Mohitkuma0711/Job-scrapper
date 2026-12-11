@@ -156,8 +156,8 @@ The app will run on `http://localhost:5173`.
 - `SUPABASE_SERVICE_ROLE_KEY`: backend-only Supabase service-role key
 - `SUPABASE_STORAGE_BUCKET`: private resume bucket name; defaults to `jobsdeck-private-resumes`
 - `OPENAI_API_KEY`: OpenAI API key
-- `GEMINI_API_KEY`: optional backend-only key for selecting exact resume excerpts during application preparation
-- `GEMINI_MODEL`: model identifier for application evidence selection; `gemini-4-neon` is the suggested fast, efficient option
+- `GEMINI_API_KEY`: backend-only key used to create factual resume profiles and evaluate job matches
+- `GEMINI_MODEL`: Gemini model identifier used for structured resume parsing, match evaluation, and resume-evidence selection
 - `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`: Google OAuth web-client credentials; backend only
 - `GMAIL_REDIRECT_URI`: exact backend OAuth callback URL registered in Google Cloud
 - `GMAIL_TOKEN_ENCRYPTION_KEY`: base64-encoded 32-byte key for encrypting Gmail refresh tokens at rest
@@ -337,7 +337,7 @@ SPA fallback for React Router routes when no top-level `404.html` is present.
 
 ## Notes
 
-- OpenAI-backed tailoring is used whenever `OPENAI_API_KEY` is available. If the key is missing or the request fails, the backend falls back to heuristic matching so the app still works locally.
+- Gemini evaluates a versioned resume profile against each job using weighted technical, role, experience, project, education, and technology criteria. Evaluations are cached per resume version, job description, and engine version. If Gemini is unavailable, the backend uses a conservative evidence-only fallback. OpenAI-backed tailoring remains optional.
 - LinkedIn's public guest listings, Indeed, Internshala, and Glassdoor are
   queried as best-effort sources. If a site blocks automated requests, the
   dashboard reports that source as unavailable and retains direct search links

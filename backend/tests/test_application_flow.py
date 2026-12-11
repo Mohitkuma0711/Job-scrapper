@@ -43,6 +43,7 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
                 "upload_resume_file",
                 return_value="resumes/user-1/test/candidate.pdf",
             ),
+            patch.object(apply_routes, "parse_resume_profile", return_value={"technical_skills": ["python"]}),
         ):
             result = asyncio.run(apply_routes.upload_resume(uploaded_file, user))
 

@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 _ready_buckets: set[tuple[str, str]] = set()
 _bucket_lock = threading.Lock()
 _MAX_RESUME_SIZE = 10 * 1024 * 1024
+_RESUME_MIME_TYPES = [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+]
 
 
 class ResumeStorageError(RuntimeError):
@@ -49,7 +53,7 @@ def _ensure_private_bucket(base_url: str, bucket: str, service_key: str) -> None
                     "name": bucket,
                     "public": False,
                     "file_size_limit": _MAX_RESUME_SIZE,
-                    "allowed_mime_types": ["application/pdf"],
+                    "allowed_mime_types": _RESUME_MIME_TYPES,
                 },
                 timeout=15,
             )
@@ -67,6 +71,21 @@ def _ensure_private_bucket(base_url: str, bucket: str, service_key: str) -> None
             raise ResumeStorageError(
                 "The Supabase resume bucket must be private. Make it private before uploading resumes."
             )
+        allowed = bucket_settings.get("allowed_mime_types") or []
+        if allowed and not set(_RESUME_MIME_TYPES).issubset(set(allowed)):
+            update = requests.put(
+                bucket_url,
+                headers=headers,
+                json={
+                    "id": bucket,
+                    "name": bucket,
+                    "public": False,
+                    "file_size_limit": _MAX_RESUME_SIZE,
+                    "allowed_mime_types": _RESUME_MIME_TYPES,
+                },
+                timeout=15,
+            )
+            update.raise_for_status()
         _ready_buckets.add(bucket_key)
 
 

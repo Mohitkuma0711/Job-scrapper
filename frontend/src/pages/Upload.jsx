@@ -18,8 +18,8 @@ export default function Upload() {
       return;
     }
 
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setError("Please upload a PDF resume.");
+    if (!/\.(pdf|docx)$/i.test(file.name)) {
+      setError("Please upload a PDF or DOCX resume.");
       return;
     }
 
@@ -79,15 +79,15 @@ export default function Upload() {
                 onClick={() => fileInputRef.current?.click()}
                 className="primary-button"
               >
-                {uploading ? "Uploading…" : "Choose PDF"}
+                {uploading ? "Uploading…" : "Choose resume"}
               </button>
-              <span className="text-sm text-white/40">Only PDF files are supported.</span>
+              <span className="text-sm text-white/40">PDF and DOCX files, up to 10 MB.</span>
             </div>
 
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf"
+              accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="hidden"
               onChange={(event) => handleFile(event.target.files?.[0])}
             />
@@ -107,7 +107,7 @@ export default function Upload() {
             {[
               "Resume text is extracted page by page.",
               "The parsed content is stored with your profile.",
-              "OpenAI can tailor bullets and cover letters when configured; a built-in fallback is used otherwise.",
+              "Gemini extracts a factual profile and evaluates job relevance; a conservative fallback is used if it is unavailable.",
             ].map((line) => (
               <div key={line} className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/[0.62]">
                 {line}

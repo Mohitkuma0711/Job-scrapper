@@ -54,7 +54,10 @@ class SupabaseStorageTests(unittest.TestCase):
         self.assertTrue(object_name.endswith("/candidate%20resume.pdf"))
         create_request = post_request.call_args_list[0]
         self.assertFalse(create_request.kwargs["json"]["public"])
-        self.assertEqual(create_request.kwargs["json"]["allowed_mime_types"], ["application/pdf"])
+        self.assertEqual(
+            create_request.kwargs["json"]["allowed_mime_types"],
+            ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+        )
         upload_request = post_request.call_args_list[1]
         self.assertIn("jobsdeck-private-resumes", upload_request.args[0])
         self.assertEqual(upload_request.kwargs["headers"]["Authorization"], "Bearer service-role-secret")
