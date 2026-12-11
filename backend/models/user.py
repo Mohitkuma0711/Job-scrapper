@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Optional
 
@@ -34,7 +34,7 @@ class ResumeDocument(BaseModel):
     content_type: str = Field(alias="contentType")
     text: str
     page_count: int = Field(alias="pageCount", default=1)
-    uploaded_at: datetime = Field(alias="uploadedAt", default_factory=datetime.utcnow)
+    uploaded_at: datetime = Field(alias="uploadedAt", default_factory=lambda: datetime.now(timezone.utc))
     storage_path: str = Field(alias="storagePath")
     original_file_sha256: str = Field(alias="originalFileSha256")
 

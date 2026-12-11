@@ -55,7 +55,7 @@ async def _refresh_saved_job_evaluations(user_id: str, resume: dict) -> None:
                         "matchScore": evaluation["match_score"],
                         "matchCategory": evaluation["match_category"],
                         "matchEvaluation": evaluation,
-                        "updatedAt": datetime.utcnow(),
+                        "updatedAt": datetime.now(timezone.utc),
                     }},
                 )
 
@@ -191,7 +191,7 @@ async def upload_resume(
         "contentType": file.content_type or "application/pdf",
         "text": parsed["text"],
         "pageCount": parsed["pageCount"],
-        "uploadedAt": datetime.utcnow(),
+        "uploadedAt": datetime.now(timezone.utc),
         "storagePath": storage_path,
         "originalFileSha256": hashlib.sha256(file_bytes).hexdigest(),
         "profile": await parse_resume_profile(parsed["text"]),
@@ -200,7 +200,7 @@ async def upload_resume(
     db = get_database()
     await db.users.update_one(
         {"_id": current_user["_id"]},
-        {"$set": {"resume": resume_document, "updatedAt": datetime.utcnow()}},
+        {"$set": {"resume": resume_document, "updatedAt": datetime.now(timezone.utc)}},
     )
     current_user["resume"] = resume_document
     asyncio.create_task(_refresh_saved_job_evaluations(str(current_user["_id"]), resume_document))
@@ -280,7 +280,7 @@ async def auto_apply_to_job(
                 return {"application": _serialize_application(existing), "usage": current_user["usage"]}
 
     draft = await asyncio.to_thread(prepare_application, job, current_user)
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     draft.update(
         {
             "userId": str(current_user["_id"]),
@@ -354,7 +354,7 @@ async def update_application_draft(
         get_application_provider(str(application.get("jobLink") or "")),
     )
     next_status = "DRAFT" if payload.save_as_draft else ("NEEDS_REVIEW" if missing else "READY")
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     await db.users.update_one(
         {"_id": current_user["_id"]},
         {"$set": {"candidateProfile": profile, "updatedAt": now}},
@@ -400,7 +400,7 @@ async def continue_on_employer_website(
     if not application_url:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The employer application link is unavailable.")
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     await db.applications.update_one(
         {"_id": application_id, "userId": user_id},
         {

@@ -116,7 +116,7 @@ def _serialize_job(document: dict) -> dict:
 
 
 def _dashboard_stats(jobs: list[dict], applications: list[dict], user_document: dict) -> dict:
-    today = datetime.utcnow().date().isoformat()
+    today = datetime.now(timezone.utc).date().isoformat()
     applied_count = len([application for application in applications if application.get("status") == "SUBMITTED"])
     total_applications = len(applications)
     success_rate = round((applied_count / total_applications) * 100) if total_applications else 0
@@ -144,7 +144,7 @@ async def save_preferences(
     serialized_preferences = preferences.model_dump(by_alias=True)
     await db.users.update_one(
         {"_id": current_user["_id"]},
-        {"$set": {"preferences": serialized_preferences, "updatedAt": datetime.utcnow()}},
+        {"$set": {"preferences": serialized_preferences, "updatedAt": datetime.now(timezone.utc)}},
     )
     current_user["preferences"] = serialized_preferences
     return {"preferences": serialized_preferences, "user": build_public_user(current_user).model_dump(by_alias=True)}
@@ -161,7 +161,7 @@ async def discover_jobs(
         preferences = payload.preferences.model_dump(by_alias=True)
         await db.users.update_one(
             {"_id": current_user["_id"]},
-            {"$set": {"preferences": preferences, "updatedAt": datetime.utcnow()}},
+            {"$set": {"preferences": preferences, "updatedAt": datetime.now(timezone.utc)}},
         )
         current_user["preferences"] = preferences
     else:
@@ -274,7 +274,7 @@ async def discover_jobs(
 
     persisted_jobs: list[dict] = []
     for job in enriched_jobs:
-        created_at = datetime.utcnow()
+        created_at = datetime.now(timezone.utc)
         result = await db.jobs.find_one_and_update(
             {"userId": str(current_user["_id"]), "link": job["link"]},
             {
@@ -297,7 +297,7 @@ async def discover_jobs(
                     "tailoredBullets": job["tailoredBullets"],
                     "coverLetter": job["coverLetter"],
                     "jobType": job.get("jobType", preferences.get("jobType")),
-                    "updatedAt": datetime.utcnow(),
+                    "updatedAt": datetime.now(timezone.utc),
                 },
                 "$setOnInsert": {"createdAt": created_at},
             },

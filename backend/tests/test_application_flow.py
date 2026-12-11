@@ -330,6 +330,21 @@ class ApplicationPreparationFlowTests(unittest.TestCase):
         self.assertEqual(str(profile.linkedin), "https://linkedin.com/in/candidate")
         self.assertIsNone(profile.application_preferences)
 
+    def test_resume_document_uploaded_at_is_utc_aware(self):
+        from datetime import datetime, timezone
+        from backend.models.user import ResumeDocument
+
+        doc = ResumeDocument(
+            filename="resume.pdf",
+            contentType="application/pdf",
+            text="Python developer",
+            storagePath="resumes/u1/resume.pdf",
+            originalFileSha256="abc123",
+        )
+        self.assertIsNotNone(doc.uploaded_at.tzinfo)
+        self.assertEqual(doc.uploaded_at.tzinfo, timezone.utc)
+        self.assertLessEqual(doc.uploaded_at, datetime.now(timezone.utc))
+
 
 if __name__ == "__main__":
     unittest.main()
