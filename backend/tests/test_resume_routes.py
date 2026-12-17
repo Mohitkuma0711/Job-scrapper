@@ -49,6 +49,13 @@ class ResumeRoutesTests(unittest.TestCase):
         self.assertNotIn("storagePath", resume)
         self.assertNotIn("text", resume)
 
+    def test_get_resume_falls_back_to_the_account_name_when_the_profile_has_none(self):
+        # Parsed profiles carry no name field, which used to crash this route with a NameError.
+        user = _user(resume={**RESUME, "profile": {"technical_skills": ["Python"]}})
+        with self._patch_db():
+            result = asyncio.run(apply_routes.get_resume(user))
+        self.assertEqual(result["resume"]["profileSummary"], {"name": "Candidate", "topSkills": ["Python"]})
+
     def test_get_resume_is_null_without_a_resume(self):
         with self._patch_db():
             result = asyncio.run(apply_routes.get_resume({"_id": "user-1", "name": "Candidate"}))

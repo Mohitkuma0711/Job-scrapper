@@ -258,9 +258,9 @@ def _stored_resume(current_user: dict) -> Optional[dict]:
     return resume if isinstance(resume, dict) and (resume.get("filename") or resume.get("storagePath")) else None
 
 
-def _resume_profile_summary(profile) -> dict:
+def _resume_profile_summary(profile, fallback_name: Optional[str] = None) -> dict:
     if not isinstance(profile, dict):
-        return {"name": None, "topSkills": []}
+        return {"name": fallback_name, "topSkills": []}
     skills: list[str] = []
     for key in ("technical_skills", "technicalSkills", "skills"):
         value = profile.get(key)
@@ -270,7 +270,7 @@ def _resume_profile_summary(profile) -> dict:
     for skill in skills:
         if skill not in seen:
             seen.append(skill)
-    name = profile.get("full_name") or profile.get("fullName") or profile.get("name") or current_user.get("name")
+    name = profile.get("full_name") or profile.get("fullName") or profile.get("name") or fallback_name
     return {"name": name, "topSkills": seen[:8]}
 
 
@@ -286,7 +286,7 @@ async def get_resume(current_user: dict = Depends(get_current_user)) -> dict:
             "pageCount": resume.get("pageCount"),
             "fileSize": resume.get("fileSize"),
             "version": resume.get("version"),
-            "profileSummary": _resume_profile_summary(resume.get("profile")),
+            "profileSummary": _resume_profile_summary(resume.get("profile"), current_user.get("name")),
         }
     }
 
