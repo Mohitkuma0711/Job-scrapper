@@ -52,7 +52,7 @@ export default function FaqSection() {
       <div className="grid gap-10 lg:grid-cols-[0.7fr_1.3fr] lg:gap-20">
         <div>
           <p className="section-kicker">Questions</p>
-          <h2 className="section-title">Clear answers about the workflow.</h2>
+          <h2 className="section-title">Clear answers about the workflow</h2>
         </div>
         <div className="divide-y divide-white/10 border-y border-white/10">
           {questions.map(({ question, answer }) => (

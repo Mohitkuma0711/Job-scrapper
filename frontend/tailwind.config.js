@@ -4,10 +4,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: "#080F1D",
-        surface: "#101D30",
-        card: "#132238",
-        border: "#26374D",
+        canvas: "#0b0d14",
+        surface: "#11141c",
+        card: "#151922",
+        border: "#232836",
         coral: "#12B8AA",
         violet: "#247BFA",
         mint: "#5DE8DC",
@@ -18,23 +18,21 @@ export default {
         danger: "#E08D8D",
       },
       fontFamily: {
-        display: ["Space Grotesk", "sans-serif"],
+        display: ["Inter", "sans-serif"],
         body: ["Inter", "sans-serif"],
         mono: ["JetBrains Mono", "monospace"],
       },
       boxShadow: {
-        panel: "0 18px 60px rgba(0, 0, 0, 0.2)",
-        glass: "0 18px 60px rgba(0, 0, 0, 0.2)",
-        coral: "0 0 0 1px rgba(18, 184, 170, 0.16), 0 12px 32px rgba(18, 184, 170, 0.12)",
-        violet: "0 0 0 1px rgba(36, 123, 250, 0.16), 0 12px 32px rgba(36, 123, 250, 0.12)"
+        panel: "none",
+        glass: "none",
+        coral: "0 0 0 1px rgba(238, 240, 245, 0.08)",
+        violet: "0 0 0 1px rgba(238, 240, 245, 0.08)"
       },
       keyframes: {
-        shimmer: { "0%": { backgroundPosition: "-200% 0" }, "100%": { backgroundPosition: "200% 0" } },
-        "float-slow": { "0%, 100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-8px)" } }
+        shimmer: { "0%": { backgroundPosition: "-200% 0" }, "100%": { backgroundPosition: "200% 0" } }
       },
       animation: {
-        shimmer: "shimmer 1.6s linear infinite",
-        "float-slow": "float-slow 5s ease-in-out infinite"
+        shimmer: "shimmer 1.6s linear infinite"
       }
     }
   },

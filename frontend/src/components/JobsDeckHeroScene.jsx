@@ -1,17 +1,6 @@
+import ScoreArc from "./ScoreArc";
+
 export default function JobsDeckHeroScene() {
-  const handlePointerMove = (event) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - bounds.left) / bounds.width - 0.5;
-    const y = (event.clientY - bounds.top) / bounds.height - 0.5;
-    event.currentTarget.style.setProperty("--scene-x", `${x * 7}deg`);
-    event.currentTarget.style.setProperty("--scene-y", `${y * -6}deg`);
-  };
-
-  const resetPointer = (event) => {
-    event.currentTarget.style.setProperty("--scene-x", "0deg");
-    event.currentTarget.style.setProperty("--scene-y", "0deg");
-  };
-
   return (
     <div className="hero-scene-wrap">
       <div className="hero-scene-label">
@@ -20,8 +9,6 @@ export default function JobsDeckHeroScene() {
       </div>
       <div
         className="hero-scene"
-        onPointerMove={handlePointerMove}
-        onPointerLeave={resetPointer}
         aria-label="Illustrative view of a resume matched with sample job opportunities"
         role="img"
       >
@@ -38,7 +25,7 @@ export default function JobsDeckHeroScene() {
         <article className="scene-resume">
           <div className="scene-resume-top">
             <span className="scene-file-mark">PDF</span>
-            <span className="font-mono text-[10px] text-slate-400">RESUME PROFILE</span>
+            <span className="font-mono text-[10px] text-[#7a8296]">Resume profile</span>
           </div>
           <div className="scene-avatar">MK</div>
           <div className="scene-line scene-line-title" />
@@ -54,7 +41,7 @@ export default function JobsDeckHeroScene() {
           </div>
           <div className="scene-match">
             <span>Resume match</span>
-            <strong>84%</strong>
+            <ScoreArc score={84} size={40} />
           </div>
         </article>
 
@@ -64,7 +51,7 @@ export default function JobsDeckHeroScene() {
             <strong>Frontend Developer</strong>
             <span>Northstar Labs · Sample</span>
           </div>
-          <span className="scene-job-score">91%</span>
+          <ScoreArc score={91} size={30} />
         </article>
         <article className="scene-job scene-job-two">
           <div className="scene-company-icon scene-company-blue">A</div>
@@ -72,7 +59,7 @@ export default function JobsDeckHeroScene() {
             <strong>AI Engineer</strong>
             <span>Atlas Systems · Sample</span>
           </div>
-          <span className="scene-job-score">84%</span>
+          <ScoreArc score={84} size={30} />
         </article>
         <article className="scene-job scene-job-three">
           <div className="scene-company-icon scene-company-purple">B</div>
@@ -80,12 +67,12 @@ export default function JobsDeckHeroScene() {
             <strong>Backend Developer</strong>
             <span>Brightworks · Sample</span>
           </div>
-          <span className="scene-job-score">78%</span>
+          <ScoreArc score={78} size={30} />
         </article>
         <div className="scene-status scene-status-top">Matched skills <strong>Python · APIs</strong></div>
         <div className="scene-status scene-status-bottom">Application <strong>Ready to review</strong></div>
       </div>
-      <p className="hero-scene-note">Illustrative interface with sample roles; not live job results.</p>
+      <p className="hero-scene-note">Sample roles for illustration, not live listings</p>
     </div>
   );
 }

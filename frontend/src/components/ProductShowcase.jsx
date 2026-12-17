@@ -73,7 +73,7 @@ export default function ProductShowcase() {
         <div className="grid gap-8 lg:grid-cols-[0.72fr_1.28fr] lg:items-end">
           <div>
             <p className="section-kicker">Inside JobsDeck</p>
-            <h2 className="section-title">Everything you need to move forward.</h2>
+            <h2 className="section-title">Everything you need to move forward</h2>
           </div>
           <p className="section-copy mt-0">
             A preview of the existing workspace for searching roles, reviewing matches, and tracking applications.
@@ -115,7 +115,7 @@ export default function ProductShowcase() {
               aria-labelledby={`preview-tab-${view.toLowerCase()}`}
             >
               <div className="preview-heading">
-                <div><span className="font-mono text-[10px] uppercase tracking-wider text-cyan">Workspace preview</span><h3>{view}</h3></div>
+                <div><span className="font-mono text-[10px] text-[#7a8296]">Workspace preview</span><h3>{view}</h3></div>
                 <span>Illustrative only</span>
               </div>
               <PreviewContent view={view} />

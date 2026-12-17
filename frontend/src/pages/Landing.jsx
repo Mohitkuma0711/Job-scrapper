@@ -108,25 +108,24 @@ export default function Landing() {
       <main>
         <section className="section-wrap hero-section">
           <div className={`hero-copy ${introActive ? "hero-copy-hidden" : "hero-copy-ready"}`}>
-            <p className="hero-status">AI-powered job discovery</p>
-            <h1 className="hero-title">Your next opportunity.<br /><span>Found smarter.</span></h1>
-            <p className="hero-lead">Stop searching endlessly. Start finding opportunities that fit you.</p>
-            <p className="hero-description">
-              JobsDeck reads your resume, finds relevant openings from configured job sources, compares your skills with
-              real listings, and helps you prepare applications in one workspace.
+            <p className="hero-status">Resume-matched job search</p>
+            <h1 className="hero-title">Job listings,<br /><span>matched to your resume</span></h1>
+            <p className="hero-lead">
+              JobsDeck reads your resume, searches public job boards for your role and location, scores each opening
+              against your skills, and keeps your applications in one place.
             </p>
             <div className="hero-actions">
               {isAuthenticated ? (
                 <Link to="/dashboard" className="primary-button hero-primary">Open dashboard</Link>
               ) : (
                 <button type="button" className="primary-button hero-primary" onClick={() => scrollToAuth("signup")}>
-                  Explore jobs
+                  Start with your resume
                 </button>
               )}
               <a className="secondary-button" href="#workflow">See how it works</a>
             </div>
             <p className="hero-note">
-              {isAuthenticated ? "Your job-search workspace is ready." : "Start with a PDF resume and your target role."}
+              {isAuthenticated ? "Your workspace is ready" : "Needs a PDF or DOCX resume and a target role"}
             </p>
           </div>
           <div className={`hero-art ${introActive ? "hero-copy-hidden" : "hero-copy-ready"}`}>
@@ -145,9 +144,9 @@ export default function Landing() {
         <section id="get-started" className="section-wrap py-20 sm:py-24">
           <div className="signup-section">
             <div className="signup-copy">
-              <p className="section-kicker">{isAuthenticated ? "Welcome back" : "Get started"}</p>
+              <p className="section-kicker">{isAuthenticated ? "Your account" : "Get started"}</p>
               <h2 className="section-title">
-                {isAuthenticated ? "Continue your job search." : "Put your next search in motion."}
+                {isAuthenticated ? "Continue your job search" : "Start your next search"}
               </h2>
               <p className="section-copy">
                 {isAuthenticated
@@ -157,7 +156,7 @@ export default function Landing() {
               {!isAuthenticated ? (
                 <div className="mt-8 flex items-center gap-3 text-sm text-muted">
                   <span>Already have an account?</span>
-                  <button type="button" className="text-cyan underline decoration-white/25 underline-offset-4 hover:decoration-cyan" onClick={() => scrollToAuth("login")}>
+                  <button type="button" className="text-white underline decoration-white/25 underline-offset-4 hover:decoration-white" onClick={() => scrollToAuth("login")}>
                     Sign in
                   </button>
                 </div>
@@ -166,13 +165,13 @@ export default function Landing() {
             {isAuthenticated ? (
               <aside className="signup-card" aria-label="Signed-in account">
                 <p className="section-kicker">You are signed in</p>
-                <h3 className="mt-3 text-xl font-semibold text-white">Ready to continue?</h3>
+                <h3 className="mt-3 text-xl font-medium text-white">Matches and applications are waiting</h3>
                 <Link to="/dashboard" className="primary-button mt-6 w-full">Open dashboard</Link>
               </aside>
             ) : (
               <aside ref={authRef} className="signup-card" aria-labelledby="signup-heading">
                 <div className="signup-card-heading">
-                  <h3 id="signup-heading">{mode === "signup" ? "Create your account" : "Welcome back"}</h3>
+                  <h3 id="signup-heading">{mode === "signup" ? "Create your account" : "Sign in to JobsDeck"}</h3>
                   <div className="auth-tabs" role="group" aria-label="Account action">
                     <button type="button" aria-pressed={mode === "signup"} onClick={() => { setMode("signup"); setError(""); }}>Sign up</button>
                     <button type="button" aria-pressed={mode === "login"} onClick={() => { setMode("login"); setError(""); }}>Sign in</button>

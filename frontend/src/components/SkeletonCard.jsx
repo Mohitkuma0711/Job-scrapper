@@ -1,6 +1,6 @@
 export default function SkeletonCard() {
   return (
-    <div className="glass-panel mesh-card min-h-[290px] rounded-[28px] p-5">
+    <div className="glass-panel mesh-card min-h-[290px] rounded-2xl p-5">
       <div className="mb-4 flex items-center gap-3">
         <div className="shimmer-block h-12 w-12 rounded-2xl" />
         <div className="flex-1 space-y-2">

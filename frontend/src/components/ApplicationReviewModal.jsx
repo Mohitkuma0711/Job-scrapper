@@ -246,7 +246,7 @@ export default function ApplicationReviewModal({ application: initialApplication
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="pill-chip">{application.atsLabel || "Employer website"} · Application review</p>
-            <h2 id="application-review-title" className="mt-3 text-2xl font-bold text-white sm:text-3xl">
+            <h2 id="application-review-title" className="mt-3 text-2xl font-medium text-white sm:text-3xl">
               {application.jobTitle}
             </h2>
             <p className="mt-1 text-sm text-white/60">
@@ -265,7 +265,7 @@ export default function ApplicationReviewModal({ application: initialApplication
 
         {application.missingInformation?.length ? (
           <section className="mt-5 rounded-2xl border border-rose-300/20 bg-rose-300/[0.07] p-4" aria-live="polite">
-            <h3 className="font-semibold text-rose-100">Information to review</h3>
+            <h3 className="font-medium text-rose-100">Information to review</h3>
             <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-rose-100/75">
               {application.missingInformation.map((item) => <li key={item}>{item}</li>)}
             </ul>
@@ -278,7 +278,7 @@ export default function ApplicationReviewModal({ application: initialApplication
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <section className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xl font-semibold text-white">Candidate profile</h3>
+              <h3 className="text-xl font-medium text-white">Candidate profile</h3>
               <button type="button" className="secondary-button px-3 py-2 text-xs" onClick={() => setEditing(true)}>
                 Edit Application
               </button>
@@ -321,7 +321,7 @@ export default function ApplicationReviewModal({ application: initialApplication
 
           <section className="space-y-5">
             <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-              <h3 className="font-semibold text-white">Selected resume</h3>
+              <h3 className="font-medium text-white">Selected resume</h3>
               <p className="mt-2 text-sm text-white/65">{application.resume?.filename || "No resume available"}</p>
               <p className="mt-1 text-xs text-white/40">
                 {application.resume?.uploadedAt ? `Uploaded ${new Date(application.resume.uploadedAt).toLocaleDateString()}` : ""}
@@ -329,7 +329,7 @@ export default function ApplicationReviewModal({ application: initialApplication
             </div>
 
             <div>
-              <label htmlFor="application-cover-letter" className="text-xl font-semibold text-white">Cover letter</label>
+              <label htmlFor="application-cover-letter" className="text-xl font-medium text-white">Cover letter</label>
               <textarea
                 id="application-cover-letter"
                 value={coverLetter}
@@ -341,14 +341,14 @@ export default function ApplicationReviewModal({ application: initialApplication
               />
               {application.experienceSummary ? (
                 <div className="mt-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-                  <h4 className="text-sm font-semibold text-white">Relevant resume evidence</h4>
+                  <h4 className="text-sm font-medium text-white">Relevant resume evidence</h4>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-white/60">{application.experienceSummary}</p>
                 </div>
               ) : null}
             </div>
 
             <div>
-              <h3 className="text-xl font-semibold text-white">Application questions</h3>
+              <h3 className="text-xl font-medium text-white">Application questions</h3>
               {application.questions?.length ? (
                 <div className="mt-3 space-y-3">{application.questions.map(renderQuestion)}</div>
               ) : (

@@ -29,7 +29,7 @@ function SubmissionScreenshot({ screenshot }) {
   }
 
   return (
-    <div className="mt-4 rounded-[24px] border border-white/10 bg-black/20 p-3">
+    <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
       <div className="mb-3 flex items-center justify-between gap-3">
         <p className="text-xs uppercase tracking-[0.16em] text-white/[0.32]">Final submission screenshot</p>
         {screenshot.capturedAt ? <p className="text-xs text-white/[0.42]">{shortDate(screenshot.capturedAt)}</p> : null}
@@ -133,32 +133,32 @@ export default function Applications() {
       }
     >
       <section className="grid gap-4 lg:grid-cols-4">
-        <div className="glass-panel mesh-card rounded-[28px] p-5">
+        <div className="glass-panel mesh-card rounded-2xl p-5">
           <p className="text-sm text-white/[0.45]">Total tracked</p>
-          <div className="mt-3 text-4xl font-bold text-white">{applications.length}</div>
+          <div className="mt-3 text-3xl font-medium text-white">{applications.length}</div>
         </div>
-        <div className="glass-panel mesh-card rounded-[28px] p-5">
+        <div className="glass-panel mesh-card rounded-2xl p-5">
           <p className="text-sm text-white/[0.45]">Applied</p>
-          <div className="mt-3 text-4xl font-bold text-emerald-300">{appliedCount}</div>
+          <div className="mt-3 text-3xl font-medium text-emerald-300">{appliedCount}</div>
         </div>
-        <div className="glass-panel mesh-card rounded-[28px] p-5">
+        <div className="glass-panel mesh-card rounded-2xl p-5">
           <p className="text-sm text-white/[0.45]">In progress</p>
-          <div className="mt-3 text-4xl font-bold text-amber-200">{pendingCount}</div>
+          <div className="mt-3 text-3xl font-medium text-amber-200">{pendingCount}</div>
         </div>
-        <div className="glass-panel mesh-card rounded-[28px] p-5">
+        <div className="glass-panel mesh-card rounded-2xl p-5">
           <p className="text-sm text-white/[0.45]">Failed</p>
-          <div className="mt-3 text-4xl font-bold text-rose-300">{failedCount}</div>
+          <div className="mt-3 text-3xl font-medium text-rose-300">{failedCount}</div>
         </div>
       </section>
 
-      <div className="glass-panel mesh-card rounded-[32px] p-6">
-        <h2 className="text-2xl font-bold text-white">No daily cap</h2>
+      <div className="glass-panel mesh-card rounded-2xl p-6">
+        <h2 className="text-2xl font-medium text-white">No daily cap</h2>
       </div>
 
       {error ? <p className="rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
 
-      <section className="glass-panel mesh-card rounded-[32px] p-6">
-        <h2 className="text-3xl font-bold text-white">Application tracker</h2>
+      <section className="glass-panel mesh-card rounded-2xl p-6">
+        <h2 className="text-3xl font-medium text-white">Application tracker</h2>
 
         {loading ? (
           <div className="mt-6 grid gap-4 xl:grid-cols-2">
@@ -177,7 +177,7 @@ export default function Applications() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-xl font-bold text-white">{application.jobTitle}</h3>
+                      <h3 className="text-xl font-medium text-white">{application.jobTitle}</h3>
                       <StatusBadge status={application.status} />
                     </div>
                     <p className="mt-2 text-sm text-white/[0.48]">
@@ -235,7 +235,7 @@ export default function Applications() {
                           type="button"
                           disabled={processingApplicationId === application.id}
                           onClick={() => handleRetryEmail(application)}
-                          className="text-cyan-200 underline disabled:opacity-50"
+                          className="text-[#a3a9b8] underline disabled:opacity-50"
                         >
                           Retry email
                         </button>
@@ -255,7 +255,7 @@ export default function Applications() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-3xl font-bold text-white">Full application history</h2>
+        <h2 className="text-3xl font-medium text-white">Full application history</h2>
 
         {loading ? (
           Array.from({ length: 3 }).map((_, index) => (
@@ -271,7 +271,7 @@ export default function Applications() {
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <h2 className="text-2xl font-bold text-white">{application.jobTitle}</h2>
+                    <h2 className="text-2xl font-medium text-white">{application.jobTitle}</h2>
                     <StatusBadge status={application.status} />
                   </div>
                   <p className="mt-2 text-sm text-white/[0.45]">
@@ -297,11 +297,11 @@ export default function Applications() {
               </div>
 
               <div className="mt-5 grid gap-4 lg:grid-cols-[0.75fr_1.25fr]">
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                   <p className="text-sm leading-7 text-white/60">{application.message}</p>
-                  <p className="mt-4 text-sm font-semibold text-white">{application.matchScore}% match score</p>
+                  <p className="mt-4 text-sm font-medium text-white">{application.matchScore}% match score</p>
                 </div>
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                   <p className="text-xs uppercase tracking-[0.16em] text-white/[0.32]">Cover letter snapshot</p>
                   <p className="mt-3 text-sm leading-7 text-white/60">{(application.coverLetter || "").slice(0, 260) || "No cover letter was stored for this application."}</p>
                 </div>
@@ -322,8 +322,8 @@ export default function Applications() {
             </article>
           ))
         ) : (
-          <div className="glass-panel mesh-card rounded-[32px] p-8 text-center">
-            <h3 className="text-2xl font-bold text-white">No application history yet</h3>
+          <div className="glass-panel mesh-card rounded-2xl p-8 text-center">
+            <h3 className="text-2xl font-medium text-white">No application history yet</h3>
             <p className="mt-3 text-sm text-white/[0.55]">
               Discover jobs from the dashboard and trigger auto-apply to start building your timeline.
             </p>

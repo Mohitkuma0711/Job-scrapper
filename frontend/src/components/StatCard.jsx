@@ -1,12 +1,12 @@
 export default function StatCard({ label, value, suffix = "", hint }) {
   return (
-    <article className="glass-panel mesh-card rounded-2xl p-5">
-      <p className="text-sm text-white/[0.55]">{label}</p>
-      <div className="text-4xl font-bold text-white">
+    <article className="glass-panel mesh-card p-5">
+      <p className="text-sm text-[#a3a9b8]">{label}</p>
+      <div className="mt-2 text-3xl font-medium tabular-nums text-white">
         {value}
         {suffix}
       </div>
-      {hint ? <p className="mt-3 text-sm text-white/50">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-xs text-[#7a8296]">{hint}</p> : null}
     </article>
   );
 }

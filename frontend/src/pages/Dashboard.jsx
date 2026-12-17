@@ -18,12 +18,12 @@ const blankPreferences = {
   jobType: "internship",
 };
 
-function fallbackCopy(name) {
-  return {
-    headline: name ? `Welcome back, ${name}` : "Welcome back",
-    subheadline: "Matches, applications, and search settings in one place.",
-    cta: "Find fresh matches",
-  };
+function searchSummary(preferences) {
+  const role = preferences?.jobRole?.trim();
+  const location = preferences?.location?.trim();
+  if (role && location) return `${role} in ${location}`;
+  if (role) return role;
+  return "Set a role and location to start";
 }
 
 export default function Dashboard() {
@@ -36,7 +36,6 @@ export default function Dashboard() {
     successRate: 0,
     jobsFoundToday: 0,
   });
-  const [dashboardCopy, setDashboardCopy] = useState(fallbackCopy(user?.name));
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [error, setError] = useState("");
@@ -51,21 +50,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     setPreferences({ ...blankPreferences, ...(user?.preferences || {}) });
-    setDashboardCopy((currentCopy) => currentCopy || fallbackCopy(user?.name));
   }, [user]);
 
   useEffect(() => {
-    setResumeRequired(!user?.resume?.text);
-  }, [user?.resume?.text]);
-
-  const loadUiCopy = async (nextStats) => {
-    try {
-      const dashboardResponse = await api.post("/jobs/ui-copy", { context: "dashboard", metrics: nextStats });
-      setDashboardCopy(dashboardResponse.data.copy);
-    } catch {
-      setDashboardCopy(fallbackCopy(user?.name));
-    }
-  };
+    setResumeRequired(user ? !user.hasResume : false);
+  }, [user]);
 
   const loadDashboard = async (showSpinner = true) => {
     setError("");
@@ -91,8 +80,6 @@ export default function Dashboard() {
       if (jobsResponse.data.user) {
         updateUser(jobsResponse.data.user);
       }
-
-      await loadUiCopy(jobsResponse.data.stats || stats);
     } catch (requestError) {
       setError(extractApiError(requestError));
     } finally {
@@ -132,7 +119,6 @@ export default function Dashboard() {
         updateUser(response.data.user);
       }
 
-      await loadUiCopy(response.data.stats || stats);
       const applicationsResponse = await api.get("/applications");
       setApplications(applicationsResponse.data.applications || []);
     } catch (requestError) {
@@ -183,29 +169,30 @@ export default function Dashboard() {
   return (
     <>
     <DashboardShell
-        title={dashboardCopy?.headline || fallbackCopy(user?.name).headline}
-        subtitle={dashboardCopy?.subheadline || fallbackCopy(user?.name).subheadline}
+        title="Matches"
+        subtitle={searchSummary(user?.preferences)}
         action={
-          <div className="flex flex-wrap gap-3">
-            <Link to="/" className="secondary-button">Home</Link>
-            <Link to="/upload" className="secondary-button">Upload resume</Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/" className="secondary-button min-h-9 px-4 py-2">Home</Link>
+            <Link to="/upload" className="secondary-button min-h-9 px-4 py-2">Upload resume</Link>
           </div>
         }
       >
-        <section className="grid gap-4 lg:grid-cols-3">
-          <StatCard label="Total Applied" value={stats.totalApplied} />
-          <StatCard label="Success Rate" value={stats.successRate} suffix="%" />
-          <StatCard label="Jobs Found Today" value={stats.jobsFoundToday} />
+        <section className="grid gap-4 sm:grid-cols-3">
+          <StatCard label="Applied" value={stats.totalApplied} />
+          <StatCard label="Submission rate" value={stats.successRate} suffix="%" />
+          <StatCard label="Found today" value={stats.jobsFoundToday} />
         </section>
 
         <EmailNotificationSettings />
 
         <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-          <form onSubmit={handleDiscoverJobs} className="glass-panel mesh-card rounded-3xl p-6">
+          <form onSubmit={handleDiscoverJobs} className="glass-panel mesh-card p-6">
             <div className="mb-6 flex items-start justify-between gap-4">
-              <h2 className="text-3xl font-bold text-white">Tune your search</h2>
+              <h2 className="text-lg font-medium text-white">Search settings</h2>
               {!user?.hasResume ? (
-                <Link to="/upload" className="pill-chip border-amber-400/20 bg-amber-400/10 text-amber-200">
+                <Link to="/upload" className="inline-flex items-center gap-2 text-xs text-[#a3a9b8] underline decoration-white/20 underline-offset-4 hover:text-white">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#e0b45c]" aria-hidden="true" />
                   Resume needed
                 </Link>
               ) : null}
@@ -258,68 +245,60 @@ export default function Dashboard() {
             </div>
 
             {resumeRequired ? (
-              <p className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
-                Upload your resume to find matches.{" "}
+              <p className="mt-4 rounded-lg border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-sm text-[#a3a9b8]">
+                Upload your resume to find matches{" "}
                 <Link className="font-semibold underline" to="/upload">Upload a resume</Link>
               </p>
             ) : null}
 
-            {error ? <p className="mt-4 rounded-2xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
+            {error ? <p className="auth-error mt-4">{error}</p> : null}
 
             <div className="mt-6 flex justify-end">
               <button
                 type="submit"
                 disabled={discovering}
-                className="primary-button min-h-11 min-w-[190px]"
+                className="primary-button min-w-[160px]"
               >
                 {discovering ? <span className="spinner-ring h-4 w-4 rounded-full" /> : null}
-                {discovering ? "Fetching matches" : dashboardCopy?.cta || "Find fresh matches"}
+                {discovering ? "Searching" : "Find matches"}
               </button>
             </div>
           </form>
 
           <div className="space-y-6">
-            <div className="glass-panel mesh-card rounded-[32px] p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-white">Unlimited apply mode</h2>
-                <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-300">
-                  Free for everyone
+            <div className="glass-panel mesh-card p-6">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-medium text-white">Resume</h2>
+                <span className="inline-flex items-center gap-2 text-xs text-[#a3a9b8]">
+                  <span className={`h-1.5 w-1.5 rounded-full ${user?.hasResume ? "bg-[#12b8aa]" : "bg-[#e0b45c]"}`} aria-hidden="true" />
+                  {user?.hasResume ? "Ready to search" : "Upload a resume first"}
                 </span>
               </div>
-
-              <div className="mt-5 flex items-end justify-between">
-                <div>
-                  <p className="text-4xl font-bold text-white">∞</p>
-                  <p className="mt-2 text-sm text-white/50">Auto-apply, job discovery, and resume tailoring are uncapped.</p>
-                </div>
-                <div className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-right">
-                  <p className="font-semibold text-white">{user?.hasResume ? "Ready to scan" : "Upload resume first"}</p>
-                </div>
-              </div>
+              <p className="mt-3 text-sm text-[#7a8296]">Job discovery, resume tailoring and auto apply have no daily limit</p>
             </div>
 
-            <div className="glass-panel mesh-card rounded-[32px] p-6">
+            <div className="glass-panel mesh-card p-6">
               <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-white">Recent applications</h2>
-                <Link to="/applications" className="secondary-button px-3 py-2 text-xs">
+                <h2 className="text-lg font-medium text-white">Recent applications</h2>
+                <Link to="/applications" className="text-sm text-[#a3a9b8] underline decoration-white/20 underline-offset-4 hover:text-white">
                   All applications
                 </Link>
               </div>
-              <div className="mt-5 space-y-3">
+              <div className="mt-4 space-y-2">
                 {applications.slice(0, 3).map((application) => (
-                  <div key={application.id} className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                  <div key={application.id} className="rounded-lg border border-white/[0.08] px-4 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-white">{application.jobTitle}</p>
-                        <p className="mt-1 text-sm text-white/[0.45]">{application.company}</p>
+                        <p className="text-sm font-medium text-white">{application.jobTitle}</p>
+                        <p className="mt-1 text-xs text-[#7a8296]">{application.company}</p>
                       </div>
                       <StatusBadge status={application.status} />
                     </div>
                   </div>
                 ))}
                 {!applications.length ? (
-                  <div className="rounded-[24px] border border-dashed border-white/10 bg-black/20 p-5 text-sm text-white/[0.48]">
-                    Applications will show up here once you trigger auto-apply from a job card.
+                  <div className="rounded-lg border border-dashed border-white/[0.1] p-4 text-sm text-[#7a8296]">
+                    Applications appear here after you use auto apply on a job
                   </div>
                 ) : null}
               </div>
@@ -328,8 +307,8 @@ export default function Dashboard() {
         </section>
 
         {warnings.length ? (
-          <section className="glass-panel rounded-[28px] border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
-            <p className="font-semibold">Some sources were partially unavailable.</p>
+          <section className="glass-panel p-5 text-sm text-[#a3a9b8]">
+            <p className="inline-flex items-center gap-2 font-medium text-white"><span className="h-1.5 w-1.5 rounded-full bg-[#e0b45c]" aria-hidden="true" />Some sources were partly unavailable</p>
             <div className="mt-2 space-y-1">
               {warnings.map((warning) => (
                 <p key={warning}>{warning}</p>
@@ -340,25 +319,25 @@ export default function Dashboard() {
 
         <section className="space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div><h2 className="text-3xl font-bold text-white">Matched jobs</h2><p className="mt-1 text-sm text-white/50">Recommended listings score 55% or higher.</p></div>
+            <div><h2 className="text-2xl font-medium tracking-[-0.01em] text-white">Matched jobs</h2><p className="mt-1 text-sm text-[#7a8296]">Recommended listings score 55% or higher</p></div>
             <div className="flex flex-wrap gap-2">
-              <select aria-label="Match filter" className="input-shell min-w-[150px] py-2" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)}><option value="recommended">Recommended</option><option value="excellent">Excellent matches</option><option value="strong">Strong matches</option><option value="good">Good matches</option><option value="moderate">Moderate matches</option><option value="remote">Remote jobs</option><option value="internship">Internship</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="all">All matches</option></select>
-              <select aria-label="Sort jobs" className="input-shell min-w-[150px] py-2" value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Most relevant</option><option value="recent">Recently posted</option></select>
+              <select aria-label="Match filter" className="input-shell w-auto min-w-[168px] py-2" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)}><option value="recommended">Recommended</option><option value="excellent">Excellent matches</option><option value="strong">Strong matches</option><option value="good">Good matches</option><option value="moderate">Moderate matches</option><option value="remote">Remote jobs</option><option value="internship">Internship</option><option value="full-time">Full-time</option><option value="part-time">Part-time</option><option value="all">All matches</option></select>
+              <select aria-label="Sort jobs" className="input-shell w-auto min-w-[168px] py-2" value={sort} onChange={(event) => setSort(event.target.value)}><option value="relevance">Most relevant</option><option value="recent">Recently posted</option></select>
             </div>
           </div>
 
           {Object.keys(sourceCounts).length ? (
-            <div className="flex flex-wrap gap-2" aria-label="Jobs found by source">
+            <p className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-[#7a8296]" aria-label="Jobs found by source">
               {Object.entries(sourceCounts).map(([source, count]) => (
-                <span key={source} className="pill-chip">{source}: {count}</span>
+                <span key={source}>{source} <span className="tabular-nums text-[#a3a9b8]">{count}</span></span>
               ))}
-            </div>
+            </p>
           ) : null}
 
           {searchLinks.length ? (
-            <div className="glass-panel rounded-[28px] p-5">
-              <p className="text-sm font-semibold text-white">Search other job boards</p>
-              <p className="mt-1 text-xs text-white/50">Open these boards directly to search their listings.</p>
+            <div className="glass-panel p-5">
+              <p className="text-sm font-medium text-white">Search other job boards</p>
+              <p className="mt-1 text-xs text-[#7a8296]">These open the board's own search in a new tab</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 {searchLinks.map((item) => (
                   <a
@@ -366,9 +345,9 @@ export default function Dashboard() {
                     href={item.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="secondary-button px-3 py-2 text-xs"
+                    className="secondary-button min-h-9 px-3 py-2 text-xs"
                   >
-                    Search on {item.name}
+                    {item.name}
                   </a>
                 ))}
               </div>
@@ -388,10 +367,10 @@ export default function Dashboard() {
               ))}
             </div>
           ) : (
-            <div className="glass-panel mesh-card rounded-[32px] p-8 text-center">
-              <h3 className="text-2xl font-bold text-white">No jobs yet</h3>
-              <p className="mt-3 text-sm text-white/[0.55]">
-                {discoveryMessage || "Set a role and location above, then search for matches."}
+            <div className="glass-panel mesh-card p-8 text-center">
+              <h3 className="text-lg font-medium text-white">No jobs yet</h3>
+              <p className="mt-2 text-sm text-[#a3a9b8]">
+                {discoveryMessage || "Set a role and location above, then find matches"}
               </p>
             </div>
           )}

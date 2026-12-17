@@ -127,9 +127,9 @@ export default function Upload() {
     </div>
   ) : currentResume ? (
     <div className="mt-5 space-y-5">
-      <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+      <div className="rounded-xl border border-white/10 bg-black/20 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="truncate font-semibold text-white">{currentResume.filename || "Saved resume"}</p>
+          <p className="truncate font-medium text-white">{currentResume.filename || "Saved resume"}</p>
           {currentResume.version ? (
             <span className="pill-chip">Version {currentResume.version}</span>
           ) : null}
@@ -141,9 +141,9 @@ export default function Upload() {
         </p>
       </div>
 
-      <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+      <div className="rounded-xl border border-white/10 bg-black/20 p-4">
         <p className="text-sm text-white/[0.45]">Candidate</p>
-        <p className="mt-2 font-semibold text-white">{currentResume.profileSummary?.name || "Not detected"}</p>
+        <p className="mt-2 font-medium text-white">{currentResume.profileSummary?.name || "Not detected"}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {(currentResume.profileSummary?.topSkills || []).map((skill) => (
             <span key={skill} className="pill-chip">
@@ -151,7 +151,7 @@ export default function Upload() {
             </span>
           ))}
           {!(currentResume.profileSummary?.topSkills || []).length ? (
-            <span className="text-sm text-white/[0.45]">No skills detected yet.</span>
+            <span className="text-sm text-white/[0.45]">No skills detected yet</span>
           ) : null}
         </div>
       </div>
@@ -169,8 +169,8 @@ export default function Upload() {
       </div>
     </div>
   ) : (
-    <div className="mt-5 rounded-[24px] border border-white/10 bg-black/20 p-4">
-      <p className="font-semibold text-white">No resume saved yet</p>
+    <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4">
+      <p className="font-medium text-white">No resume saved yet</p>
       <p className="mt-1 text-sm text-white/[0.55]">
         Upload a PDF or DOCX to extract your profile and start matching jobs.
       </p>
@@ -181,7 +181,7 @@ export default function Upload() {
 
   return (
     <DashboardShell
-      title="Upload your resume"
+      title="Resume"
       action={
         <Link
           to="/dashboard"
@@ -194,13 +194,13 @@ export default function Upload() {
       <section className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
         <div className="glass-panel mesh-card space-y-6 rounded-[34px] p-6">
           <div>
-            <h2 className="text-2xl font-bold text-white">Current resume</h2>
+            <h2 className="text-2xl font-medium text-white">Current resume</h2>
             {currentCard}
           </div>
 
           {showZone ? (
             <div
-              className={`upload-zone rounded-[28px] transition ${dragging ? "scale-[1.01] border-coral/30" : ""}`}
+              className={`upload-zone rounded-2xl transition ${dragging ? "scale-[1.01] border-coral/30" : ""}`}
               onDragOver={(event) => {
                 event.preventDefault();
                 setDragging(true);
@@ -209,8 +209,8 @@ export default function Upload() {
               onDrop={onDrop}
               onMouseLeave={() => setDragging(false)}
             >
-              <div className="rounded-[28px] border border-dashed border-white/[0.15] bg-black/20 p-8 text-center">
-                <h3 className="text-xl font-bold text-white">
+              <div className="rounded-2xl border border-dashed border-white/[0.15] bg-black/20 p-8 text-center">
+                <h3 className="text-xl font-medium text-white">
                   {currentResume ? "Drag and drop the replacement resume" : "Drag and drop your resume"}
                 </h3>
 
@@ -223,7 +223,7 @@ export default function Upload() {
                   >
                     {uploading ? "Uploading…" : currentResume ? "Choose replacement" : "Choose resume"}
                   </button>
-                  <span className="text-sm text-white/40">PDF and DOCX files, up to 10 MB.</span>
+                  <span className="text-sm text-white/40">PDF or DOCX, up to 10 MB</span>
                 </div>
 
                 <input
@@ -253,27 +253,27 @@ export default function Upload() {
           ) : null}
 
           {user?.hasResume && !showZone ? (
-            <div className="rounded-[24px] border border-emerald-400/20 bg-emerald-400/10 px-4 py-4 text-sm text-emerald-200">
+            <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-4 text-sm text-emerald-200">
               A parsed resume is attached to your account. Replacing it refreshes your job match scores.
             </div>
           ) : null}
         </div>
 
         <div className="space-y-6">
-          <div className="glass-panel mesh-card space-y-4 rounded-[32px] p-6">
+          <div className="glass-panel mesh-card space-y-4 rounded-2xl p-6">
             {[
               "Resume text is extracted page by page.",
               "The parsed content is stored with your profile.",
               "Gemini extracts a factual profile and evaluates job relevance; a conservative fallback is used if it is unavailable.",
             ].map((line) => (
-              <div key={line} className="rounded-[24px] border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/[0.62]">
+              <div key={line} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white/[0.62]">
                 {line}
               </div>
             ))}
           </div>
 
-          <div className="glass-panel mesh-card rounded-[32px] p-6">
-            <h2 className="text-2xl font-bold text-white">Parsed preview</h2>
+          <div className="glass-panel mesh-card rounded-2xl p-6">
+            <h2 className="text-2xl font-medium text-white">Parsed preview</h2>
             {uploading ? (
               <div className="mt-5 space-y-3">
                 <div className="shimmer-block h-5 w-2/3 rounded-full" />
@@ -283,13 +283,13 @@ export default function Upload() {
               </div>
             ) : resumeInfo ? (
               <div className="mt-5 space-y-5">
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                   <p className="text-sm text-white/[0.45]">File</p>
-                  <p className="mt-2 font-semibold text-white">{resumeInfo.filename}</p>
+                  <p className="mt-2 font-medium text-white">{resumeInfo.filename}</p>
                   <p className="mt-1 text-sm text-white/[0.45]">{resumeInfo.pageCount} page(s)</p>
                 </div>
 
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                   <p className="text-sm text-white/[0.45]">Detected sections</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(resumeInfo.sections || []).map((section) => (
@@ -300,7 +300,7 @@ export default function Upload() {
                   </div>
                 </div>
 
-                <div className="rounded-[24px] border border-white/10 bg-black/20 p-4">
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
                   <p className="text-sm text-white/[0.45]">Preview</p>
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-white/[0.62]">{resumeInfo.preview}</p>
                 </div>

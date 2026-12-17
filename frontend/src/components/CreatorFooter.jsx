@@ -20,12 +20,12 @@ export function CreatorSection() {
       <div className="creator-card">
         <div>
           <p className="section-kicker">The creator</p>
-          <h2 className="mt-4 text-2xl font-semibold text-white sm:text-3xl">Built with curiosity. Designed for opportunity.</h2>
+          <h2 className="mt-4 text-2xl font-medium text-white sm:text-3xl">Built by one developer, for job seekers</h2>
         </div>
         <div className="creator-profile">
           <div>
             <h3>Mohit Kumar</h3>
-            <p className="mt-1 text-sm text-cyan">Creator of JobsDeck · Computer Science Student</p>
+            <p className="mt-1 text-sm text-[#a3a9b8]">Creator of JobsDeck · Computer Science Student</p>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-muted">
               I&apos;m passionate about building useful technology that solves real-world problems. JobsDeck is my attempt
               to make the job-search process smarter, more organized, and more accessible.
@@ -74,7 +74,7 @@ export default function Footer({ onAuthClick, isAuthenticated }) {
             )}
           </nav>
           <div>
-            <p className="font-mono text-xs uppercase tracking-wider text-white/45">Connect</p>
+            <p className="font-mono text-xs text-white/45">Connect</p>
             <ul className="mt-4 space-y-3">
               {socials.map((social) => (
                 <li key={social.name}>
@@ -88,7 +88,7 @@ export default function Footer({ onAuthClick, isAuthenticated }) {
         </div>
         <div className="footer-bottom">
           <p>© {year} JobsDeck</p>
-          <p className="font-display text-lg font-medium text-white">Make your next move count.</p>
+          <p className="text-lg font-medium text-white">Make your next move count.</p>
         </div>
       </div>
     </footer>

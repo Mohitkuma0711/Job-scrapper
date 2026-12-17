@@ -28,7 +28,7 @@ export default function GoogleSignInButton({ disabled, onSuccess, onError }) {
         onClick={handleClick}
         className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-white/15 bg-white px-4 text-sm font-medium text-slate-800 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <span aria-hidden="true" className="text-base font-bold text-slate-600">G</span>
+        <span aria-hidden="true" className="text-base font-medium text-slate-600">G</span>
         Continue with Google
       </button>
       {!supabaseConfigured ? (

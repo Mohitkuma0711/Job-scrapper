@@ -81,10 +81,10 @@ export default function EmailNotificationSettings() {
   };
 
   return (
-    <section className="glass-panel mesh-card rounded-[32px] p-6" aria-labelledby="email-notifications-heading">
+    <section className="glass-panel mesh-card rounded-2xl p-6" aria-labelledby="email-notifications-heading">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 id="email-notifications-heading" className="text-2xl font-bold text-white">Email Notifications</h2>
+          <h2 id="email-notifications-heading" className="text-lg font-medium text-white">Email notifications</h2>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-white/55">
             Connect Gmail to receive an email after a provider confirms an application, or after you confirm completing it on the employer website. JobsDeck requests Gmail send permission and basic identity access to verify the address; it does not read your inbox. Application tracking works without Gmail.
           </p>
@@ -97,7 +97,7 @@ export default function EmailNotificationSettings() {
       {gmail?.connected ? (
         <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-white/10 bg-black/20 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-semibold text-white">{gmail.email}</p>
+            <p className="text-sm font-medium text-white">{gmail.email}</p>
             <p className="mt-1 text-xs text-white/45">
               {gmail.requiresReauth ? "Authorization needs to be renewed." : "Verified Gmail account"}
             </p>
