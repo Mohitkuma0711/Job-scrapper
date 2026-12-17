@@ -21,7 +21,7 @@ def get_provider_aggregator() -> ProviderAggregator:
         _provider_aggregator = ProviderAggregator()
     return _provider_aggregator
 from backend.services.ai_tailor import generate_ui_copy, tailor_resume_for_job
-from backend.services.gemini_matcher import category_for_score, evaluate_or_reuse
+from backend.services.gemini_matcher import category_for_score, evaluate_or_reuse, is_fallback_evaluation
 from backend.services.scraper import (
     is_ziprecruiter_supported,
     scrape_glassdoor_public,
@@ -82,6 +82,18 @@ def _posted_label(value) -> Optional[str]:
     return text
 
 
+def _meets_min_score(document: dict, min_score: int) -> bool:
+    """Gemini scores are held to the threshold; fallback scores are not.
+
+    The keyword fallback used while Gemini is unavailable rarely reaches 55, so
+    applying the threshold to it would empty the page. Those listings stay
+    visible, marked as needing review, until Gemini rescores them.
+    """
+    if int(document.get("matchScore", 0)) >= min_score:
+        return True
+    return is_fallback_evaluation(document.get("matchEvaluation"))
+
+
 def _serialize_job(document: dict) -> dict:
     application_status = document.get("applicationStatus")
     if application_status == "Applied":
@@ -107,6 +119,7 @@ def _serialize_job(document: dict) -> dict:
         "matchScore": document.get("matchScore", 0),
         "matchCategory": category_for_score(int(document.get("matchScore", 0))),
         "matchAnalysis": document.get("matchEvaluation") or {},
+        "scoredByAi": not is_fallback_evaluation(document.get("matchEvaluation")),
         "tailoredBullets": document.get("tailoredBullets", []),
         "coverLetter": document.get("coverLetter", ""),
         "jobType": document.get("jobType"),
@@ -315,8 +328,8 @@ async def discover_jobs(
 
     return {
         # Low scoring listings remain stored, but are not pushed into the recommended feed.
-        "jobs": [_serialize_job(document) for document in persisted_jobs if int(document.get("matchScore", 0)) >= 55],
-        "lowerScoringCount": sum(1 for document in persisted_jobs if int(document.get("matchScore", 0)) < 55),
+        "jobs": [_serialize_job(document) for document in persisted_jobs if _meets_min_score(document, 55)],
+        "lowerScoringCount": sum(1 for document in persisted_jobs if not _meets_min_score(document, 55)),
         "warnings": source_errors,
         "sourceCounts": source_counts,
         "searchLinks": search_links,
@@ -370,7 +383,7 @@ async def list_jobs(
     )
 
     def _matches(job: dict) -> bool:
-        if int(job.get("matchScore", 0)) < min_score:
+        if not _meets_min_score(job, min_score):
             return False
         if category and category_for_score(int(job.get("matchScore", 0))).lower() != category.lower():
             return False

@@ -74,7 +74,16 @@ export default function JobCard({ job, onApply }) {
               <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${styles.badge}`}>
                 {job.matchScore || 0}% match
               </span>
-              <span className="pill-chip">{job.matchCategory || "Match analysis"}</span>
+              {job.scoredByAi === false ? (
+                <span
+                  className="pill-chip border-amber-400/20 bg-amber-400/10 text-amber-200"
+                  title="AI scoring was unavailable, so this score only counts shared skills. It will be rescored on your next search."
+                >
+                  Estimated score
+                </span>
+              ) : (
+                <span className="pill-chip">{job.matchCategory || "Match analysis"}</span>
+              )}
               {job.applicationStatus ? <StatusBadge status={job.applicationStatus} /> : null}
             </div>
             <h3 className="text-xl font-bold text-white">{job.title}</h3>

@@ -31,6 +31,8 @@ from backend.services.resume_matching import (
 
 logger = logging.getLogger(__name__)
 MATCH_ENGINE_VERSION = "gemini-resume-match-v2"
+FALLBACK_SCORER = "fallback"
+_FALLBACK_CONCERN = "Gemini evaluation is unavailable; review the listing requirements."
 _CALL_SEMAPHORE = asyncio.Semaphore(3)
 
 _SCORE_SCHEMA = {
@@ -156,8 +158,20 @@ def _fallback_evaluation(profile: dict[str, Any], job: dict[str, Any]) -> dict[s
             ),
             "recommendation": "Review",
         },
-        extra_concerns=["Gemini evaluation is unavailable; review the listing requirements."],
-    )
+        extra_concerns=[_FALLBACK_CONCERN],
+    ) | {"scoredBy": FALLBACK_SCORER}
+
+
+def is_fallback_evaluation(evaluation: dict[str, Any] | None) -> bool:
+    """True when the score came from the keyword fallback rather than Gemini.
+
+    Older stored rows predate the ``scoredBy`` marker, so the fallback concern is
+    also accepted as evidence.
+    """
+    evaluation = evaluation or {}
+    if evaluation.get("scoredBy") == FALLBACK_SCORER:
+        return True
+    return _FALLBACK_CONCERN in (evaluation.get("concerns") or [])
 
 
 async def evaluate_job(profile: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
@@ -185,6 +199,9 @@ async def evaluate_job(profile: dict[str, Any], job: dict[str, Any]) -> dict[str
 
 def evaluation_is_current(job: dict[str, Any], resume: dict[str, Any]) -> bool:
     evaluation = job.get("matchEvaluation") or {}
+    if is_fallback_evaluation(evaluation):
+        # Retry Gemini next time instead of keeping a placeholder score forever.
+        return False
     return (
         evaluation.get("resumeVersion") == resume_version(resume)
         and evaluation.get("jobFingerprint") == job_fingerprint(job)

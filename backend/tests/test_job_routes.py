@@ -208,6 +208,18 @@ class StoredJobRouteTests(unittest.TestCase):
         result = self._call_list(_user())
         self.assertEqual(result["jobs"][0]["matchCategory"], "Excellent Match")
 
+    def test_list_keeps_fallback_scored_jobs_below_the_threshold_visible(self):
+        fallback = {"scoredBy": "fallback", "concerns": ["Gemini evaluation is unavailable; review the listing requirements."]}
+        self._insert(link="https://example.com/jobs/1", matchScore=32, matchEvaluation=fallback)
+        self._insert(title="Python Developer", link="https://example.com/jobs/2", matchScore=32, matchEvaluation={"eligibility_status": "Eligible"})
+        # Rows stored before the scoredBy marker are recognised by the fallback concern.
+        self._insert(title="Python Engineer II", link="https://example.com/jobs/3", matchScore=40, matchEvaluation={"concerns": fallback["concerns"]})
+
+        result = self._call_list(_user())
+
+        self.assertEqual(sorted(job["link"] for job in result["jobs"]), ["https://example.com/jobs/1", "https://example.com/jobs/3"])
+        self.assertTrue(all(job["scoredByAi"] is False for job in result["jobs"]))
+
     def test_recommended_returns_the_highest_scoring_jobs(self):
         self._insert(link="https://example.com/jobs/1", matchScore=92)
         self._insert(title="Data Engineer", company="Globex", link="https://example.com/jobs/2", matchScore=61)

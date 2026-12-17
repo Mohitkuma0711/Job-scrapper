@@ -128,6 +128,18 @@ class EvaluateOrReuseTests(unittest.TestCase):
         self.assertEqual(first["resumeVersion"], "resume-version-1")
         self.assertEqual(len(first["jobFingerprint"]), 64)
 
+    def test_fallback_scores_are_not_reused_so_gemini_retries(self):
+        resume = {"text": "Python developer.", "originalFileSha256": "resume-version-1", "profile": PROFILE}
+
+        with patch.object(gemini_matcher, "_gemini_json", return_value=None):
+            first = asyncio.run(gemini_matcher.evaluate_or_reuse(JOB, resume))
+        self.assertTrue(gemini_matcher.is_fallback_evaluation(first))
+
+        with patch.object(gemini_matcher, "_gemini_json", return_value=dict(GEMINI_PAYLOAD)):
+            second = asyncio.run(gemini_matcher.evaluate_or_reuse({**JOB, "matchEvaluation": first}, resume))
+        self.assertFalse(gemini_matcher.is_fallback_evaluation(second))
+        self.assertEqual(second["match_score"], 88)
+
 
 if __name__ == "__main__":
     unittest.main()
